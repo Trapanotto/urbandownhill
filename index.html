@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Trapanotto Urban Downhill</title><meta name="description" content="A first-person urban downhill mountain bike race through stairs, rooftops and alleys. Race the clock in your browser.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' fill='%23c5162b'/><path d='M5 8h7l5 9 4-4 7 12H5z' fill='%23ffd23f'/></svg>">  <script type="module" crossorigin src="./assets/index-DwQA1uFY.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-DeVjRP6U.css">
+</head>
+<body><canvas id="view" aria-label="Game view"></canvas>
+<div id="hud" hidden>
+  <div id="clock"><span id="time">0:00.00</span><span id="delta"></span></div>
+  <div id="splitbox" hidden><b id="splitname"></b><span id="splittime"></span><em id="splitdelta"></em></div>
+  <div id="speed"><b id="kmh">0</b><span>km/h</span></div>
+  <div id="course"><i id="cfill"></i><i id="cghost"></i><i id="cme"></i></div>
+  <div id="count"></div><div id="note"></div>
+</div>
+<section id="title" class="screen" hidden><h1><span>Trapanotto</span><span>Urban Downhill</span></h1><p>1.3 kilometres of stairs, rooftops and alleys, from the top of Valparaíso to the harbour. Race the clock.</p><div class="menu" id="tmenu"><button data-a="race">Race</button><button data-a="settings">Settings</button></div><p class="best" id="tbest"></p>
+<table class="keys"><tr><th>Steer</th><td>A D or arrow keys</td><td>Left stick</td></tr><tr><th>Pedal</th><td>W or up</td><td>Right trigger</td></tr><tr><th>Brake</th><td>S or down</td><td>Left trigger</td></tr><tr><th>Hop</th><td>Hold space, release</td><td>A</td></tr><tr><th>Restart</th><td>R</td><td>Y</td></tr><tr><th>Pause</th><td>Esc</td><td>Menu</td></tr></table></section>
+<section id="pause" class="screen" hidden><h2>Paused</h2><div class="menu"><button data-a="resume">Resume</button><button data-a="restart">Restart run</button><button data-a="settings">Settings</button><button data-a="quit">Quit to title</button></div></section>
+<section id="settings" class="screen" hidden><h2>Settings</h2><div class="menu opts"><button data-o="quality">Picture<span></span></button><button data-o="sound">Sound<span></span></button><button data-o="shake">Camera shake<span></span></button><button data-o="ghost">Ghost of best run<span></span></button><button data-a="back">Back</button></div></section>
+<section id="finish" class="screen" hidden><h2 id="fhead">Finished</h2><div id="ftime"></div><p id="fsub"></p><table id="fsplits"></table><div class="menu"><button data-a="restart">Ride again</button><button data-a="quit">Quit to title</button></div></section>
+<div id="load"><h1><span>Trapanotto</span><span>Urban Downhill</span></h1><div id="bar"><i></i></div><p id="lmsg">Loading the hill</p></div></body></html>
