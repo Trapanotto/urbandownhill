@@ -1,11 +1,13 @@
 // The bike and rider seen from the helmet camera. The rider is a full body with IK arms, so the shadow is right too.
 import * as THREE from 'three';
+import { tex, unzip } from './assets.js';
 import { Batch, v3, col } from './batch.js';
 import { patch } from './core.js';
 import { clamp, damp, lerp } from './util.js';
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const RW = 0.365, FA = [0, RW, -0.69], RA = [0, RW, 0.55]; // wheel radius, front and rear axle. -z is forward
 const HT = [0, 0.985, -0.375], AX = v3.norm(v3.sub([0, 0.41, -0.655], HT)); // head tube top and steering axis
+let RIDER = null; // the three bikes share one rider
 export class Bike {
   async load() {
     this.mv = { uPM: { value: new THREE.Matrix4() }, uMaskA: { value: 0 } }; const std = (o, p) => patch(new THREE.MeshStandardMaterial({ vertexColors: true, ...o }), { macro: 0, mask: true, micro: 0.8, uniforms: this.mv, ...p });
@@ -44,7 +46,7 @@ export class Bike {
     const bm = new THREE.MeshStandardMaterial({ color: 0x1b1b1c, transparent: true, opacity: 0.16, side: THREE.DoubleSide, depthWrite: false, roughness: 0.7 }); patch(bm, { macro: 0, mask: true, uniforms: this.mv }); bm.blending = THREE.CustomBlending; bm.blendSrc = THREE.SrcAlphaFactor; bm.blendDst = THREE.OneMinusSrcAlphaFactor; bm.blendSrcAlpha = THREE.ZeroFactor; bm.blendDstAlpha = THREE.OneMinusSrcAlphaFactor; const d = new THREE.Mesh(new THREE.RingGeometry(0.03, RW - 0.075, 48).rotateY(Math.PI / 2), bm); d.renderOrder = 5; fast.add(d); (this.wh ??= []).push({ slow, fast, spin: slow, disc: fast });
   }
   async rider() {
-    const d = await (await fetch('assets/rider/rider.json')).json(); const L = new THREE.TextureLoader(); const [bc, bn, hc] = await Promise.all(['body_color', 'body_normal', 'head_color'].map((n) => L.loadAsync(`assets/rider/${n}.webp`))); bc.colorSpace = hc.colorSpace = THREE.SRGBColorSpace; for (const t of [bc, bn]) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = 16; }
+    const d = await (RIDER ??= unzip('rider/rider.json').then((b) => JSON.parse(new TextDecoder().decode(b)))); const bc = tex('rider/body_color.webp', true), bn = tex('rider/body_normal.webp', false);
     const bones = d.bones.map((q) => { const o = new THREE.Bone(); o.name = q.n; o.position.set(...q.p); o.quaternion.set(...q.q); return o; }); d.bones.forEach((q, i) => { if (q.i >= 0) bones[q.i].add(bones[i]); }); const root = bones[0]; root.updateMatrixWorld(true); const inv = bones.map((o) => o.matrixWorld.clone().invert()); this.B = Object.fromEntries(bones.map((o) => [o.name, o])); this.rest = new Map(bones.map((o) => [o, o.quaternion.clone()])); const names = d.bones.map((q) => q.n); const nv = d.position.length / 3;
     const glove = new Float32Array(nv * 2), wristL = V().setFromMatrixPosition(this.B.L_Hand.matrixWorld), wristR = V().setFromMatrixPosition(this.B.R_Hand.matrixWorld), elL = V().setFromMatrixPosition(this.B.L_Forearm.matrixWorld), elR = V().setFromMatrixPosition(this.B.R_Forearm.matrixWorld), p = V(); const headish = new Uint8Array(nv); for (let i = 0; i < nv; i++) { let h = 0; for (let k = 0; k < 4; k++) { const n = names[d.si[i * 4 + k]], w = d.sw[i * 4 + k]; if (n === 'Head' || n === 'Neck') h += w; } headish[i] = h > 0.35 || d.reg[i] > 0.5 ? 1 : 0; p.set(d.position[i * 3], d.position[i * 3 + 1], d.position[i * 3 + 2]); const L2 = p.x > 0, w = L2 ? wristL : wristR, e = L2 ? elL : elR; const ax = w.clone().sub(e).normalize(); const t = p.clone().sub(w).dot(ax); const isArm = p.distanceTo(w) < 0.34 && p.y > 0.6 && Math.abs(p.x) > 0.3; glove[i * 2] = isArm ? t * 100 : -99; glove[i * 2 + 1] = L2 ? 0 : 1; }
     const mk = (keep) => { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(d.position, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(d.normal, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(d.uv, 2)); g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(d.si, 4)); g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(d.sw, 4)); g.setAttribute('glove', new THREE.BufferAttribute(glove, 2)); const ix = []; for (let i = 0; i < d.index.length; i += 3) { const t = [d.index[i], d.index[i + 1], d.index[i + 2]]; if (keep(t)) ix.push(...t); } g.setIndex(ix); return g; };

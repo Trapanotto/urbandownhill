@@ -1,5 +1,6 @@
 // Renderer core: sun shadow cascades, atmosphere and the shared material patch.
 import * as THREE from 'three';
+import { LITE } from './assets.js';
 
 export const SUN = new THREE.Vector3(-0.50, 0.80, 0.42).normalize();
 export const SEA_Y = 0;
@@ -21,16 +22,18 @@ vec3 applyHaze(vec3 col, vec3 wp, vec3 cam){ vec3 d=wp-cam; float L=length(d); v
 const SHADOW = /* glsl */`
 uniform mat4 uShM[4]; uniform float uShT[4]; uniform highp sampler2DShadow uSh0,uSh1,uSh2,uSh3;
 float shTap(int c, vec3 p){ float r=1.0; if(c==0) r=texture(uSh0,p); else if(c==1) r=texture(uSh1,p); else if(c==2) r=texture(uSh2,p); else r=texture(uSh3,p); return r; }
-float shPcf(int c, vec3 p){ float t=1.0/2048.0, s=0.0; float r=c==0?1.6:(c==1?1.15:1.0); for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){ float w=(x==0?2.0:1.0)*(y==0?2.0:1.0); s+=w*shTap(c,vec3(p.xy+vec2(x,y)*t*r,p.z)); } return s/16.0; }
+${LITE ? `float shPcf(int c, vec3 p){ float t=0.6/1024.0; return (shTap(c,vec3(p.xy+vec2(-t,-t*0.4),p.z))+shTap(c,vec3(p.xy+vec2(t*0.4,-t),p.z))+shTap(c,vec3(p.xy+vec2(t,t*0.4),p.z))+shTap(c,vec3(p.xy+vec2(-t*0.4,t),p.z)))*0.25; }` : `float shPcf(int c, vec3 p){ float t=1.0/2048.0, s=0.0; float r=c==0?1.6:(c==1?1.15:1.0); for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){ float w=(x==0?2.0:1.0)*(y==0?2.0:1.0); s+=w*shTap(c,vec3(p.xy+vec2(x,y)*t*r,p.z)); } return s/16.0; }`}
 float sunShadow(vec3 wp, vec3 n){ float res=1.0, left=1.0; float nl=clamp(dot(n,uSun),0.0,1.0);
  for(int c=0;c<4;c++){ vec3 q=wp+n*uShT[c]*(1.2+1.6*(1.0-nl)); vec4 h=uShM[c]*vec4(q,1.0); vec3 p=h.xyz*0.5+0.5; vec2 e=abs(h.xy); float m=max(e.x,e.y); if(m<0.985&&p.z<1.0){ float s=shPcf(c,p); float b=c<3?1.0-smoothstep(0.86,0.98,m):1.0; res-=left*b*(1.0-s); left*=1.0-b; if(left<0.01) break; } }
  return clamp(res,0.0,1.0); }
 `;
 /** Adds shadows, haze, tint and macro variation to a standard material. */
 export function patch(m, o = {}) {
-  const key = JSON.stringify([o.gray, o.cover, o.paint, o.avg, o.detile, o.macro, o.foliage, o.cards, o.mask, o.vs ? o.vs.id : 0, o.fs ? o.fs.id : 0, o.wet, o.micro]);
+  if (LITE) o = { ...o, micro: 0 };
+  // numbers are uniforms, so that materials of the same kind share one shader: every extra shader costs loading time
+  const key = JSON.stringify([!!o.cover, !!o.paint, !!o.avg, !!o.detile, !!o.macro, !!o.foliage, !!o.cards, !!o.mask, o.vs ? o.vs.id : 0, o.fs ? o.fs.id : 0, !!o.micro]), own = { uQ: { value: new THREE.Vector4(o.avg || 0.5, o.gray || 0, o.macro || 0, o.micro || 0) }, uPt: { value: new THREE.Vector2(...(o.paint || [0, 1])) } };
   m.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, U, o.uniforms || {});
+    Object.assign(sh.uniforms, U, own, o.uniforms || {});
     sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>\nvarying vec3 vWP; varying vec3 vWN; varying vec3 vOP; varying vec4 vCur; varying vec4 vPrv; uniform mat4 uVP,uPVP,uPM; ${o.vs?.pars || ''}`)
       .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>\n${o.vs?.normal || ''}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>\n${o.vs?.pos || ''}`)
@@ -41,19 +44,19 @@ export function patch(m, o = {}) {
       #endif
       vWP=(modelMatrix*wp4).xyz; vWN=normalize(mat3(modelMatrix)*wn); vOP=position; vCur=uVP*vec4(vWP,1.0); vPrv=uPVP*(uPM*vec4(vWP,1.0)); }`);
     let f = sh.fragmentShader;
-    f = f.replace('#include <common>', `#include <common>\n${GOUT} varying vec3 vWP; varying vec3 vWN; varying vec3 vOP; varying vec4 vCur; varying vec4 vPrv; uniform float uMaskA; uniform sampler2D uNoise; uniform vec3 uCam; uniform float uTime; ${ATMOS}${SHADOW} float gSh=1.0; float gMi=0.5; ${o.fs?.pars || ''}`);
+    f = f.replace('#include <common>', `#include <common>\n${GOUT} varying vec3 vWP; varying vec3 vWN; varying vec3 vOP; varying vec4 vCur; varying vec4 vPrv; uniform float uMaskA; uniform vec4 uQ; uniform vec2 uPt; uniform sampler2D uNoise; uniform vec3 uCam; uniform float uTime; ${ATMOS}${SHADOW} float gSh=1.0; float gMi=0.5; ${o.fs?.pars || ''}`);
     let mapCode = '#include <map_fragment>';
     if (o.detile) mapCode = `{ vec2 uvA=vMapUv, uvB=vMapUv*0.83+vec2(0.37,0.61); float k=smoothstep(0.42,0.58,texture(uNoise,vMapUv*0.11).g); vec4 a=texture2D(map,uvA), b=texture2D(map,uvB); diffuseColor*=mix(a,b,k); }`;
     if (o.foliage) mapCode += `\n#ifdef USE_MAP\n{ vec2 q=vMapUv*1024.0; float l=log2(max(max(length(dFdx(q)),length(dFdy(q))),1.0)); ${o.cards ? '' : 'diffuseColor.a*=1.0+l*0.28;'} }\n#endif\n`;
-    if (o.paint) mapCode += `\n{ float l=dot(diffuseColor.rgb,vec3(0.33)); float pm=smoothstep(${o.paint[0].toFixed(3)},${o.paint[1].toFixed(3)},l); vec3 pc=mix(vec3(dot(vColor.rgb,vec3(0.3,0.59,0.11))),vColor.rgb,0.76)*0.80; float cv=0.0; ${o.cover ? 'vec3 aw=abs(vWN); vec2 cq=aw.x>aw.z?vWP.zy:vWP.xy; cv=smoothstep(0.40,0.52,texture(uNoise,cq*vec2(0.045,0.075)+0.31).r*0.7+texture(uNoise,cq*0.21).g*0.3); pm=max(pm,cv);' : ''} vec3 painted=pc*mix(l/${(o.avg || 0.5).toFixed(3)},1.0,cv*0.75); diffuseColor.rgb=mix(diffuseColor.rgb*(0.45+0.55*dot(vColor.rgb,vec3(0.33))),painted,pm); }`;
-    else if (o.avg) mapCode += `\ndiffuseColor.rgb=diffuseColor.rgb/${o.avg.toFixed(3)};${o.gray ? ` diffuseColor.rgb=mix(diffuseColor.rgb,vec3(dot(diffuseColor.rgb,vec3(0.3,0.6,0.1)))*vec3(0.97,1.0,1.04),${o.gray.toFixed(2)});` : ''}`;
-    if (o.macro) mapCode += `\n{ vec3 aw=abs(vWN); vec2 q=aw.y>0.6?vWP.xz:(aw.x>aw.z?vWP.zy:vWP.xy); float n1=texture(uNoise,q*0.031).r, n2=texture(uNoise,q*0.19).g; diffuseColor.rgb*=mix(1.0,0.66+0.44*n1+0.24*n2,${o.macro.toFixed(2)}); }`;
+    if (o.paint) mapCode += `\n{ float l=dot(diffuseColor.rgb,vec3(0.33)); float pm=smoothstep(uPt.x,uPt.y,l); vec3 pc=mix(vec3(dot(vColor.rgb,vec3(0.3,0.59,0.11))),vColor.rgb,0.76)*0.80; float cv=0.0; ${o.cover ? 'vec3 aw=abs(vWN); vec2 cq=aw.x>aw.z?vWP.zy:vWP.xy; cv=smoothstep(0.40,0.52,texture(uNoise,cq*vec2(0.045,0.075)+0.31).r*0.7+texture(uNoise,cq*0.21).g*0.3); pm=max(pm,cv);' : ''} vec3 painted=pc*mix(l/uQ.x,1.0,cv*0.75); diffuseColor.rgb=mix(diffuseColor.rgb*(0.45+0.55*dot(vColor.rgb,vec3(0.33))),painted,pm); }`;
+    else if (o.avg) mapCode += `\ndiffuseColor.rgb=diffuseColor.rgb/uQ.x; diffuseColor.rgb=mix(diffuseColor.rgb,vec3(dot(diffuseColor.rgb,vec3(0.3,0.6,0.1)))*vec3(0.97,1.0,1.04),uQ.y);`;
+    if (o.macro) mapCode += `\n{ vec3 aw=abs(vWN); vec2 q=aw.y>0.6?vWP.xz:(aw.x>aw.z?vWP.zy:vWP.xy); float n1=texture(uNoise,q*0.031).r, n2=texture(uNoise,q*0.19).g; diffuseColor.rgb*=mix(1.0,0.66+0.44*n1+0.24*n2,uQ.z); }`;
     f = f.replace('#include <map_fragment>', mapCode + '\n' + (o.fs?.map || ''));
     if (o.paint) f = f.replace('#include <color_fragment>', '');
     f = f.replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${o.fs?.rough || ''}${o.micro ? `{ // fine wear for surfaces without scanned maps, fixed to the object itself
-      vec3 ln=abs(cross(dFdx(vOP),dFdy(vOP))); vec2 q=ln.y>max(ln.x,ln.z)?vOP.xz:(ln.x>ln.z?vOP.zy:vOP.xy); vec2 a=texture(uNoise,q*0.9).rg, b=texture(uNoise,q*7.0+0.4).rg; gMi=a.r*0.35+b.g*0.65; roughnessFactor=clamp(roughnessFactor*mix(1.0,0.55+0.9*gMi,${o.micro.toFixed(2)}),0.03,1.0); }` : ''}`);
+      vec3 ln=abs(cross(dFdx(vOP),dFdy(vOP))); vec2 q=ln.y>max(ln.x,ln.z)?vOP.xz:(ln.x>ln.z?vOP.zy:vOP.xy); vec2 a=texture(uNoise,q*0.9).rg, b=texture(uNoise,q*7.0+0.4).rg; gMi=a.r*0.35+b.g*0.65; roughnessFactor=clamp(roughnessFactor*mix(1.0,0.55+0.9*gMi,uQ.w),0.03,1.0); }` : ''}`);
     if (o.micro) f = f.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-      { vec3 sp=-vViewPosition, sx=dFdx(sp), sy=dFdy(sp), r1=cross(sy,normal), r2=cross(normal,sx); float dt=dot(sx,r1)*faceDirection, hh=gMi*0.0022*${o.micro.toFixed(2)}; vec3 gr=sign(dt)*(dFdx(hh)*r1+dFdy(hh)*r2); normal=normalize(abs(dt)*normal-gr); }`);
+      { vec3 sp=-vViewPosition, sx=dFdx(sp), sy=dFdy(sp), r1=cross(sy,normal), r2=cross(normal,sx); float dt=dot(sx,r1)*faceDirection, hh=gMi*0.0022*uQ.w; vec3 gr=sign(dt)*(dFdx(hh)*r1+dFdy(hh)*r2); normal=normalize(abs(dt)*normal-gr); }`);
     f = f.replace('#include <lights_fragment_begin>', THREE.ShaderChunk.lights_fragment_begin.replace('getDirectionalLightInfo( directionalLight, directLight );', `getDirectionalLightInfo( directionalLight, directLight ); { vec3 gn=normalize(vWN); ${o.foliage ? 'gn=uSun;' : 'if(!gl_FrontFacing) gn=-gn;'} gSh=sunShadow(vWP,gn); } directLight.color*=gSh; ${o.foliage ? `{ float tr=pow(clamp(dot(geometryViewDir,-directLight.direction)*0.5+0.5,0.0,1.0),2.0)*0.55+0.16; reflectedLight.directDiffuse+=directLight.color*diffuseColor.rgb*vec3(0.95,1.05,0.55)*tr*0.22; }` : ''}`));
     f = f.replace('#include <opaque_fragment>', `#include <opaque_fragment>\n${o.fs?.end || ''}\ngl_FragColor.rgb=applyHaze(gl_FragColor.rgb,vWP,uCam);${o.mask ? 'gl_FragColor.a=uMaskA;' : ''}
       { vec3 di=reflectedLight.directDiffuse+reflectedLight.directSpecular; float sh=clamp(dot(di,vec3(0.3,0.6,0.1))/max(dot(outgoingLight,vec3(0.3,0.6,0.1)),1e-4),0.0,1.0); float ro=mix(material.roughness,1.0,metalnessFactor);
@@ -68,7 +71,7 @@ export function patch(m, o = {}) {
 
 /** Four sun cascades. Things that cast shadows live in their own scene with plain depth materials. */
 export class Shadows {
-  constructor(size = 2048) {
+  constructor(size = LITE ? 1024 : 2048) {
     this.scene = new THREE.Scene(); this.scene.matrixWorldAutoUpdate = true; this.r = [4.6, 22, 85, 420]; this.f = 0;
     this.cam = this.r.map((r) => { const c = new THREE.OrthographicCamera(-r, r, r, -r, 0, 1100); if (r > 5 && r < 200) c.layers.enable(2); return c; }); // layer 2: instanced casters too far away to matter for the closest cascade
     this.rt = this.r.map((r, i) => { const d = new THREE.DepthTexture(size, size, THREE.UnsignedIntType); d.compareFunction = THREE.LessEqualCompare; d.minFilter = d.magFilter = THREE.LinearFilter; const t = new THREE.WebGLRenderTarget(size, size, { depthTexture: d, format: THREE.RedFormat, generateMipmaps: false }); U['uSh' + i].value = d; U.uShT.value[i] = (2 * r) / size; return t; });
@@ -80,7 +83,7 @@ export class Shadows {
   update(renderer, cam, focus) {
     const fwd = this.v; cam.getWorldDirection(fwd); const old = renderer.getRenderTarget(), ac = renderer.autoClear; renderer.autoClear = true; this.f++;
     for (let i = 0; i < NC; i++) {
-      if (!this.force) { if (i === 1 && this.f % 2) continue; if (i === 2 && this.f % 4 !== 1) continue; if (i === 3 && this.f % 30) continue; }
+      if (!this.force) { if (i === 1 && this.f % 2) continue; if (i === 2 && this.f % (LITE ? 8 : 4) !== 1) continue; if (i === 3 && this.f % 90 !== 3) continue; }
       const c = this.cam[i], r = this.r[i], p = (i === 0 ? focus : cam.position).clone(); if (i) { p.addScaledVector(new THREE.Vector3(fwd.x, 0, fwd.z).normalize(), r * 0.72); if (i > 1) p.y -= r * 0.1; }
       const t = (2 * r) / this.size, a = Math.round(p.dot(this.right) / t) * t, b = Math.round(p.dot(this.up) / t) * t, d = Math.round(p.dot(SUN));
       c.position.set(0, 0, 0).addScaledVector(this.right, a).addScaledVector(this.up, b).addScaledVector(SUN, d + 550);

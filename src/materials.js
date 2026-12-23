@@ -1,16 +1,14 @@
 // Every surface in the game, built from scanned textures plus the painted art.
 import * as THREE from 'three';
+import { tex, copy } from './assets.js';
 import { patch, U } from './core.js';
 const A = 'assets/';
-export async function loadMaterials(renderer) {
-  const L = new THREE.TextureLoader(), jobs = [], an = Math.min(16, renderer.capabilities.getMaxAnisotropy()); const cache = new Map();
-  const tex = (u, srgb, o = {}) => { if (cache.has(u)) return cache.get(u); let t; jobs.push(new Promise((r, j) => { t = L.load(A + u, () => { t.userData.onReady?.(); r(t); }, undefined, () => j(new Error('missing ' + u))); })); t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; if (!o.clamp) t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = an; if (o.noflip) t.flipY = false; cache.set(u, t); return t; };
+export function loadMaterials() {
   const M = {};
   // uv are in metres; r = size of one texture repeat in metres.
-  const pbr = (key, n, r, o = {}) => { const m = new THREE.MeshStandardMaterial({ map: tex(`tex/${n}_diff.webp`, true).clone(), normalMap: tex(`tex/${n}_nor.webp`, false).clone(), vertexColors: true, roughness: o.rough ?? 1, metalness: o.metal ?? 0, side: o.side ?? THREE.FrontSide, envMapIntensity: o.env ?? 1 });
-    if (!o.noarm) { m.roughnessMap = tex(`tex/${n}_arm.webp`, false).clone(); m.aoMap = m.roughnessMap; if (o.metalMap) { m.metalnessMap = m.roughnessMap; m.metalness = 1; } }
-    pend.push([m, `tex/${n}_diff.webp`, `tex/${n}_nor.webp`, o.noarm ? null : `tex/${n}_arm.webp`, r, o.rot]); m.normalScale.setScalar(o.ns ?? 1); patch(m, { detile: o.detile, paint: o.paint, avg: o.avg, gray: o.gray, cover: o.cover, macro: o.macro ?? 0.6, fs: o.fs, uniforms: o.uniforms }); if (o.noShadow) m.userData.noShadow = true; M[key] = m; return m; };
-  const pend = [];
+  const pbr = (key, n, r, o = {}) => { const m = new THREE.MeshStandardMaterial({ map: copy(`tex/${n}_diff.webp`, true), normalMap: copy(`tex/${n}_nor.webp`, false), vertexColors: true, roughness: o.rough ?? 1, metalness: o.metal ?? 0, side: o.side ?? THREE.FrontSide, envMapIntensity: o.env ?? 1 });
+    if (!o.noarm) { m.roughnessMap = copy(`tex/${n}_arm.webp`, false); m.aoMap = m.roughnessMap; if (o.metalMap) { m.metalnessMap = m.roughnessMap; m.metalness = 1; } }
+    for (const t of [m.map, m.normalMap, m.roughnessMap]) if (t) { t.repeat.set(1 / r, 1 / r); if (o.rot) t.rotation = o.rot; } m.normalScale.setScalar(o.ns ?? 1); patch(m, { detile: o.detile, paint: o.paint, avg: o.avg, gray: o.gray, cover: o.cover, macro: o.macro ?? 0.6, fs: o.fs, uniforms: o.uniforms }); if (o.noShadow) m.userData.noShadow = true; M[key] = m; return m; };
   pbr('asphalt', 'asphalt_02', 3.4, { detile: true, macro: 0.8, gray: 0.5, avg: 1.15 }); pbr('concrete', 'cracked_concrete', 13, { detile: true, gray: 0.72, avg: 0.98, macro: 0.95, ns: 0.8 });
   pbr('slab', 'concrete_wall_006', 3.6, { gray: 0.5, avg: 0.52, macro: 0.9, ns: 0.7 }); // Old poured concrete: uneven slabs, chipped joints, cracks, repairs and stains, all in metres along the course.
   pbr('pavement', 'concrete_floor_worn_001', 2.4, { detile: true, gray: 0.35, avg: 0.98, macro: 0.9, ns: 1.5, fs: { id: 'pave', pars: 'float ph(float x){ return fract(sin(x*127.1+11.7)*43758.5453); } float pb(float i){ return i*2.35+(ph(i)-0.5)*0.9; }',
@@ -39,7 +37,5 @@ export async function loadMaterials(renderer) {
   M.muralCount = 9; for (let i = 0; i < 9; i++) { const m = new THREE.MeshStandardMaterial({ map: tex(`art/m${i}.webp`, true), vertexColors: true, roughness: 0.82, normalScale: new THREE.Vector2(0.9, 0.9) }); const pn = tex('tex/worn_plaster_wall_nor.webp', false), pd = tex('tex/worn_plaster_wall_diff.webp', true); patch(m, { macro: 0.45, uniforms: { tPn: { value: pn }, tPd: { value: pd } }, fs: { id: 'mural' + 0, pars: 'uniform sampler2D tPn,tPd; vec2 wallUv(){ return vec2(abs(vWN.x)>abs(vWN.z)?vWP.z:vWP.x, vWP.y)/3.6; }', map: `{ vec3 pl=texture2D(tPd,wallUv()).rgb; float l=dot(pl,vec3(0.33)); diffuseColor.rgb=mix(pl*1.5,diffuseColor.rgb*(0.55+l*1.25),diffuseColor.a); diffuseColor.a=1.0; }` } }); M['mural' + i] = m; }
   { const m = new THREE.MeshStandardMaterial({ map: tex('art/decals.webp', true, { clamp: true }), vertexColors: true, roughness: 0.92, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }); patch(m, { macro: 0.3, fs: { id: 'decal', end: '' } }); m.blending = THREE.CustomBlending; m.blendSrc = THREE.SrcAlphaFactor; m.blendDst = THREE.OneMinusSrcAlphaFactor; m.blendSrcAlpha = THREE.ZeroFactor; m.blendDstAlpha = THREE.OneFactor; m.userData.noShadow = true; m.userData.order = 2; M.decal = m; }
   M.rubber.color.set(0x222222);
-  await Promise.all(jobs);
-  for (const [m, d, n, a, r, rot] of pend) for (const [k, u] of [['map', d], ['normalMap', n], ['roughnessMap', a]]) if (u) { const t = m[k]; t.source = cache.get(u).source; t.repeat.set(1 / r, 1 / r); if (rot) t.rotation = rot; t.needsUpdate = true; if (k === 'roughnessMap') { m.aoMap = t; if (m.metalnessMap) m.metalnessMap = t; } }
-  U.uNoise.value.anisotropy = 4; M.tex = tex; M.cache = cache; return M;
+  U.uNoise.value.anisotropy = 4; M.tex = tex; return M;
 }
