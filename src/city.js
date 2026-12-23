@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { HDRLoader } from 'three/examples/jsm/loaders/HDRLoader.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import { patch, U, ATMOS, SUN } from './core.js';
+import { patch, U, ATMOS, SUN, GOUT } from './core.js';
 import { InstSet } from './instances.js';
 import { houseShape, houseMaterial } from './houses.js';
 import { buildCar } from './car.js';
@@ -34,10 +34,11 @@ export class City {
   async sky() {
     const hdr = await new HDRLoader().setDataType(THREE.FloatType).loadAsync('assets/sky.hdr'); const { data, width: w, height: h } = hdr.image; let bi = 0, bv = 0; for (let i = 0; i < w * h; i++) { const v = data[i * 4] + data[i * 4 + 1]; if (v > bv) { bv = v; bi = i; } } const su = ((bi % w) + 0.5) / w; // sun column, so the sky can be turned to match the light
     for (let i = 0; i < w * h * 4; i++) data[i] = Math.min(data[i], 6); hdr.needsUpdate = true; hdr.wrapS = THREE.RepeatWrapping; hdr.minFilter = hdr.magFilter = THREE.LinearFilter; const az = Math.atan2(SUN.z, SUN.x) / (2 * Math.PI) + 0.5; const off = su - az;
-    const mk = (env) => new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, uniforms: { ...U, tS: { value: hdr }, uOff: { value: off } }, vertexShader: 'varying vec3 d; void main(){ d=position; vec4 p=projectionMatrix*mat4(mat3(modelViewMatrix))*vec4(position,1.0); gl_Position=p.xyww; }', fragmentShader: `varying vec3 d; uniform sampler2D tS; uniform float uOff; ${ATMOS} void main(){ vec3 r=normalize(d); vec2 q=vec2(fract(atan(r.z,r.x)/6.2831853+0.5+uOff),asin(clamp(r.y,-1.0,1.0))/3.14159265+0.5); vec3 c=textureLod(tS,vec2(q.x,max(q.y,0.505)),0.0).rgb; float l=dot(c,vec3(0.3,0.5,0.2)); c=mix(vec3(l),c,${env ? '0.36' : '1.40'})*${env ? 'vec3(1.0,1.0,1.0)*2.35' : 'vec3(0.80,0.96,1.14)*1.5'}; 
-      ${env ? 'if(r.y<0.0){ c=mix(vec3(dot(skyFogCol(vec3(r.x,0.0,r.z)),vec3(0.33)))*0.75,vec3(0.80,0.70,0.58)*1.05,smoothstep(0.0,0.25,-r.y)); }' : 'c=mix(skyFogCol(r)*0.98,c,smoothstep(-0.005,0.16,r.y)); float m=dot(r,uSun); c+=uSunCol*(smoothstep(0.99990,0.99996,m)*6.0+0.10*pow(max(m,0.0),700.0)+0.02*pow(max(m,0.0),40.0));'} gl_FragColor=vec4(c,1.0); }` });
+    const mk = (env) => new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, uniforms: { ...U, tS: { value: hdr }, uOff: { value: off } }, vertexShader: 'varying vec3 d; void main(){ d=position; vec4 p=projectionMatrix*mat4(mat3(modelViewMatrix))*vec4(position,1.0); gl_Position=p.xyww; }', fragmentShader: `${GOUT}
+varying vec3 d; uniform sampler2D tS; uniform float uOff; ${ATMOS} void main(){ vec3 r=normalize(d); vec2 q=vec2(fract(atan(r.z,r.x)/6.2831853+0.5+uOff),asin(clamp(r.y,-1.0,1.0))/3.14159265+0.5); vec3 c=textureLod(tS,vec2(q.x,max(q.y,0.505)),0.0).rgb; float l=dot(c,vec3(0.3,0.5,0.2)); c=mix(vec3(l),c,${env ? '0.36' : '1.40'})*${env ? 'vec3(1.0,1.0,1.0)*2.35' : 'vec3(0.80,0.96,1.14)*1.5'}; 
+      ${env ? 'if(r.y<0.0){ c=mix(vec3(dot(skyFogCol(vec3(r.x,0.0,r.z)),vec3(0.33)))*0.75,vec3(0.80,0.70,0.58)*1.05,smoothstep(0.0,0.25,-r.y)); }' : 'c=mix(skyFogCol(r)*0.98,c,smoothstep(-0.005,0.16,r.y)); float m=dot(r,uSun); c+=uSunCol*(smoothstep(0.99990,0.99996,m)*6.0+0.10*pow(max(m,0.0),700.0)+0.02*pow(max(m,0.0),40.0));'} gl_FragColor=vec4(c,1.0); gV=vec4(0.0); gN=vec4(0.5,1.0,0.5,1.0); }` });
     const dome = new THREE.Mesh(new THREE.SphereGeometry(10, 48, 32), mk(false)); dome.frustumCulled = false; dome.renderOrder = -10; this.scene.add(dome); this.dome = dome;
-    const es = new THREE.Scene(); es.add(new THREE.Mesh(new THREE.SphereGeometry(10, 48, 32), mk(true))); const pm = new THREE.PMREMGenerator(this.r); this.scene.environment = pm.fromScene(es, 0, 0.1, 100).texture; this.scene.environmentIntensity = 0.40; pm.dispose();
+    const es = new THREE.Scene(); es.add(new THREE.Mesh(new THREE.SphereGeometry(10, 48, 32), mk(true))); const pm = new THREE.PMREMGenerator(this.r); this.scene.environment = pm.fromScene(es, 0, 0.1, 100).texture; this.scene.environmentIntensity = 0.50; pm.dispose();
   }
   terrain() {
     const c = this.c; const xs = [], zs = []; const x0 = this.xEnd, zc = this.zEnd; const grade = (lo, hi, a, b, fine, out) => { let v = a; while (v > lo) { out.push(v); v -= Math.min(90, fine * (1 + Math.max(0, a - v) * 0.02)); } out.push(lo); out.reverse(); v = a + fine; while (v < b) { out.push(v); v += fine; } while (v < hi) { out.push(v); v += Math.min(90, fine * (1 + Math.max(0, v - b) * 0.02)); } out.push(hi); };
@@ -47,14 +48,15 @@ export class City {
   }
   sea() {
     const g = new THREE.PlaneGeometry(60000, 40000, 1, 1).rotateX(-Math.PI / 2); g.translate(this.xEnd, 0, this.shore - 19000);
-    const m = new THREE.ShaderMaterial({ uniforms: { ...U }, vertexShader: 'varying vec3 w; void main(){ w=(modelMatrix*vec4(position,1.0)).xyz; gl_Position=projectionMatrix*viewMatrix*vec4(w,1.0); }', fragmentShader: `varying vec3 w; uniform sampler2D uNoise; uniform float uTime; uniform vec3 uCam; ${ATMOS}
+    const m = new THREE.ShaderMaterial({ uniforms: { ...U }, vertexShader: 'varying vec3 w; void main(){ w=(modelMatrix*vec4(position,1.0)).xyz; gl_Position=projectionMatrix*viewMatrix*vec4(w,1.0); }', fragmentShader: `${GOUT}
+varying vec3 w; uniform sampler2D uNoise; uniform float uTime; uniform vec3 uCam; ${ATMOS}
       vec2 gr(vec2 p, float e){ float a=texture2D(uNoise,p).r; return vec2(texture2D(uNoise,p+vec2(e,0.0)).r-a,texture2D(uNoise,p+vec2(0.0,e)).r-a)/e; }
       void main(){ vec3 V=w-uCam; float D=length(V); V/=D; float t=uTime; vec2 p=w.xz; float fw=length(fwidth(p)); vec2 g=vec2(0.0);
        g+=gr(p*0.0045+t*vec2(0.0016,0.0028),0.006)*0.032*(1.0-smoothstep(20.0,120.0,fw)); g+=gr(p*0.017+t*vec2(-0.004,0.0062),0.006)*0.030*(1.0-smoothstep(4.0,26.0,fw)); g+=gr(p*0.07+t*vec2(0.013,0.017),0.006)*0.026*(1.0-smoothstep(1.0,7.0,fw)); vec3 n=normalize(vec3(-g.x,1.0,-g.y));
        float F=0.02+0.98*pow(1.0-clamp(dot(-V,n),0.0,1.0),5.0); F=min(F,0.42); vec3 r=reflect(V,n); r.y=abs(r.y); vec3 sky=mix(vec3(0.62,0.82,1.06),vec3(0.16,0.36,0.86),clamp(r.y*1.7,0.0,1.0))*1.05;
        float wind=texture2D(uNoise,p*0.00042+vec2(0.0,t*0.0003)).r, w2=texture2D(uNoise,p*vec2(0.0011,0.0034)+0.3).g; vec3 deep=mix(vec3(0.010,0.075,0.17),vec3(0.018,0.13,0.25),wind*0.7+w2*0.4); float shz=smoothstep(0.0,1.0,0.0); vec3 c=mix(deep*1.35,sky,F*(0.72+0.5*w2));
        float ro=0.10+0.25*smoothstep(1.0,40.0,fw); vec3 h=normalize(uSun-V); float nh=max(dot(n,h),0.0), a2=ro*ro*ro*ro; float dd=nh*nh*(a2-1.0)+1.0; c+=uSunCol*min(a2/(3.14*dd*dd),30.0)*0.018; float cap=smoothstep(0.80,0.93,texture2D(uNoise,p*0.03+t*0.004).g*0.6+texture2D(uNoise,p*0.0061).r*0.5)*(1.0-smoothstep(1.0,9.0,fw)); c+=vec3(0.5)*cap;
-       c=applyHaze(c,w,uCam); gl_FragColor=vec4(c,1.0); }` }); const s = new THREE.Mesh(g, m); s.matrixAutoUpdate = false; s.frustumCulled = false; this.scene.add(s);
+       c=applyHaze(c,w,uCam); gl_FragColor=vec4(c,1.0); gV=vec4(0.0); gN=vec4(0.5,1.0,0.5,1.0); }` }); const s = new THREE.Mesh(g, m); s.matrixAutoUpdate = false; s.frustumCulled = false; this.scene.add(s);
     // hazy coast ranges on the far side of the bay
     const R = this.R; for (const [dist, hgt, a0, a1, seed] of [[9000, 420, -0.1, 1.75, 1], [15000, 900, 0.05, 1.9, 5], [23000, 1500, -0.35, 1.6, 9]]) { const N = 160, pp = [], id = []; for (let i = 0; i <= N; i++) { const t = i / N, a = lerp(a0, a1, t), e = smooth(0, 0.22, t); const r = dist * (1 + 0.1 * noise2(i * 0.09, seed)); const x = this.xEnd + Math.sin(a) * r, z = this.zEnd - Math.cos(a) * r; const hh = hgt * e * (0.45 + 0.55 * (0.5 + fbm(i * 0.07, seed * 3.1, 4))) + 5; pp.push(x, -10, z, x + Math.sin(a) * hh * 0.7, hh, z - Math.cos(a) * hh * 0.7); if (i < N) { const k = i * 2; id.push(k, k + 2, k + 1, k + 1, k + 2, k + 3); } } const q = new THREE.BufferGeometry(); q.setAttribute('position', new THREE.Float32BufferAttribute(pp, 3)); q.setIndex(id); q.computeVertexNormals(); const mm = new THREE.MeshStandardMaterial({ color: 0x8d8262, roughness: 1, side: THREE.DoubleSide }); patch(mm, { macro: 0 }); const o = new THREE.Mesh(q, mm); o.frustumCulled = false; this.scene.add(o); }
   }

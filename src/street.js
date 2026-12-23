@@ -70,7 +70,7 @@ export class Street {
     for (let s = q.s0 + 1; s < q.s1 - 1; s += 1.6) { b.at(s); const u = -c.wl(s) - 0.15, y = c.baseY(s) + c.bank(s, u); if (y - c.smoothY(s) > 0.2) b.tube('planks', [this.P(s, u + 0.05, c.smoothY(s) - 0.4), this.P(s, u + 0.05, y - 0.03)], 0.05, 4); }
   }
   roofs(q) { // Three stepped house roofs of overlapping corrugated sheets.
-    const c = this.c, b = this.b, R = this.R; const parts = [q.s0, ...c.drops.map((d) => d.s), q.s1]; const PAL = [['#9c3b30', '#a8473a', '#8d3229', '#b35a48'], ['#93402f', '#8a3b30', '#857f74', '#a4513c'], ['#8e352b', '#b0503f', '#7d7f86', '#a13f33']];
+    const c = this.c, b = this.b, R = this.R; const parts = [q.s0, ...c.drops.filter((d) => d.roof).map((d) => d.s), q.s1]; const PAL = [['#9c3b30', '#a8473a', '#8d3229', '#b35a48'], ['#93402f', '#8a3b30', '#857f74', '#a4513c'], ['#8e352b', '#b0503f', '#7d7f86', '#a13f33']];
     for (let i = 0; i < 3; i++) {
       const a = parts[i], z = parts[i + 1]; const rows = Math.round((z - a) / 2.3), L = (z - a) / rows; const Wn = 8;
       for (let r = 0; r < rows; r++) for (let k = 0; k < Wn; k++) {
@@ -277,6 +277,6 @@ export class Street {
     for (const q of c.segs) { const f = q.surf; if (f === 'stair' || f === 'roof' || f === 'slats' || f === 'deck') continue; for (let s = q.s0 + 1; s < q.s1 - 4; s += f === 'dirt' ? 4 : 2.6) { const u = R.range(-0.8, 0.8) * c.wl(s); const r = R(); if (f === 'dirt') { continue; } if (f === 'cobble' || f === 'tracks' || f === 'pavement') { continue; } else if (r < 0.62) { if (R.chance(0.3) && ![34, 98, 340, 352].some((q) => Math.abs(q - s) < 5)) put(15, s, u, R.range(1.4, 4.5), R.range(0.8, 1.5), [0.88, 0.90, 0.95]); }  } if (Math.abs(q.turn) > 40 && f !== 'dirt') for (let k = 0; k < 4; k++) put(6, q.s0 + 2 + k * 4.2, R.range(-0.8, 0.8), 4, 0.9); }
     for (let k = 0; k < 26; k++) put(6, R.range(c.finishS + 4, c.length - 12), R.range(-4.5, 4.5), R.range(5, 9), R.range(0.7, 1.1), [0.8, 0.8, 0.8]);
     const S = c.seg; for (let s = S.avenue.s0 + 4; s < S.plaza.s1; s += 7) if (Math.abs(s + 1.3 - c.finishS) > 3.5 && s < c.finishS + 4) put(5, s, 0.02, 2.6, 0.62, 0.9); for (const s of [S.avenue.s0 + 20, S.avenue.s0 + 52, S.avenue.s0 + 150]) put(4, s, -1.7, 4.2, 1.1); put(4, S.street1.s0 + 40, 1.4, 3.4, 1);
-    for (const [s, u] of [[34, 0.8], [98, -1.2], [340, 0.9], [352, -1.6], [700, 0.8], [775, -0.7], [998, 1.4], [1034, -1.2], [1225, 2.1], [159, 0.45], [187, -0.5], [218, 0.7], [269, -0.4]]) this.props.push({ k: 'water_manhole_cover', p: this.P(s, u, c.H(s, u) - 0.03), n: norm(sub(this.P(s, 1, 0), this.P(s, 0, 0))), up: [Math.sin(c.heading(s)) * c.grade(s), 1, -Math.cos(c.heading(s)) * c.grade(s)], s });
+    for (const [s, u] of [[34, 0.8], [98, -1.2], [340, 0.9], [352, -1.6], [700, 0.8], [775, -0.7], [998, 1.4], [1034, -1.2], [1225, 2.1], [159, 0.45], [187, -0.5], [218, 0.7], [269, -0.4]].filter(([s]) => /concrete|asphalt|pavement|cobble/.test(c.segAt(s).surf) && !c.breaks.some((q) => Math.abs(q - s) < 1))) this.props.push({ k: 'water_manhole_cover', p: this.P(s, u, c.H(s, u) - 0.03), n: norm(sub(this.P(s, 1, 0), this.P(s, 0, 0))), up: [Math.sin(c.heading(s)) * c.grade(s), 1, -Math.cos(c.heading(s)) * c.grade(s)], s });
   }
 }

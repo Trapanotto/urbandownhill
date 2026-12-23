@@ -1,0 +1,6 @@
+// Bakes public/assets/visible.json. Run after changing the course or anything along it, with the dev server running: node tools/bake-visible.mjs
+import fs from 'fs'; import pp from 'puppeteer-core';
+const t0 = Date.now();
+const b = await pp.launch({ executablePath: 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', headless: true, args: ['--use-angle=d3d11', '--enable-gpu', '--ignore-gpu-blocklist'], protocolTimeout: 300000 }); const p = await b.newPage(); await p.goto('http://localhost:5199/?test'); await p.waitForFunction('window.__ready', { timeout: 60000 });
+const v = []; for (let i = 0; i < 400; i += 8) { const r = await p.evaluate((i) => __g.vis.bake(__g.r, i, i + 8), i); v.push(...r); if (r.length < 8) break; } const sign = await p.evaluate(() => __g.vis.sign);
+const all = v.map((_, i) => [...new Set([v[i - 1], v[i], v[i + 1]].filter(Boolean).flat())].sort((x, y) => x - y)); fs.writeFileSync(new URL('../public/assets/visible.json', import.meta.url), JSON.stringify({ sign, v: all })); console.log(((Date.now() - t0) / 1000).toFixed(0) + ' s,', all.length, 'stretches, pieces', sign, 'average seen', (all.reduce((a, x) => a + x.length, 0) / all.length).toFixed(1)); await b.close();

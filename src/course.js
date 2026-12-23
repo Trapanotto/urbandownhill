@@ -3,38 +3,39 @@
 import { clamp, lerp, smooth, noise2 } from './util.js';
 
 const DS = 0.25;
-// Each segment: name, length, turn in degrees (+ right), grade (drop per metre), half widths [left,right], surface.
+// Each segment: name, surface and its parts [length, turn in degrees (+ right), grade (drop per metre), half widths [left, right]].
+// Widths slide from one part to the next, which makes funnels and barrier chicanes without extra objects.
 const SEG = [
-  { n: 'start',    len: 16,  turn: 0,   g: 0.02, w: [2.4, 2.4], surf: 'concrete' },
-  { n: 'street1',  len: 104, turn: -22, g: 0.14, w: [3.2, 3.4], surf: 'concrete' },
-  { n: 'corner1',  len: 28,  turn: 78,  g: 0.10, w: [3.6, 3.4], surf: 'concrete' },
-  { n: 'alley1',   len: 62,  turn: 4,   g: 0.15, w: [1.9, 1.9], surf: 'pavement' },
-  { n: 'corner2',  len: 20,  turn: -80, g: 0.07, w: [2.6, 2.3], surf: 'pavement' },
-  { n: 'stairs1a', len: 34,  turn: -3,  g: 0.40, w: [1.45, 1.45], surf: 'stair' },
-  { n: 'land1',    len: 7,   turn: -3,  g: 0.05, w: [1.5, 1.5], surf: 'pavement' },
-  { n: 'stairs1b', len: 30,  turn: -4,  g: 0.40, w: [1.45, 1.45], surf: 'stair' },
-  { n: 'land2',    len: 6,   turn: 0,   g: 0.05, w: [1.5, 1.5], surf: 'pavement' },
-  { n: 'stairs1c', len: 24,  turn: 3,   g: 0.40, w: [1.45, 1.45], surf: 'stair' },
-  { n: 'mirador',  len: 46,  turn: -26, g: 0.045, w: [4.2, 3.6], surf: 'concrete' },
-  { n: 'roofs',    len: 46,  turn: 0,   g: 0.17, w: [3.6, 3.6], surf: 'roof' },
-  { n: 'roofexit', len: 12,  turn: 0,   g: 0.26, w: [1.8, 1.8], surf: 'deck' },
-  { n: 'dirt1',    len: 48,  turn: 88,  g: 0.09, w: [2.9, 2.9], surf: 'dirt' },
-  { n: 'dirt2',    len: 42,  turn: -46, g: 0.13, w: [2.6, 2.6], surf: 'dirt' },
-  { n: 'cobble1',  len: 128, turn: 16,  g: 0.17, w: [3.3, 3.3], surf: 'cobble' },
-  { n: 'berm',     len: 40,  turn: 62,  g: 0.06, w: [4.4, 2.6], surf: 'slats' },
-  { n: 'street2',  len: 34,  turn: 0,   g: 0.11, w: [2.8, 2.8], surf: 'pavement' },
-  { n: 'stairs2',  len: 30,  turn: 0,   g: 0.36, w: [2.9, 2.9], surf: 'stair' },
-  { n: 'corner3',  len: 34,  turn: -72, g: 0.05, w: [3.8, 3.4], surf: 'concrete' },
-  { n: 'mural1',   len: 74,  turn: -34, g: 0.15, w: [3.0, 2.7], surf: 'tracks' },
-  { n: 'mural2',   len: 86,  turn: 46,  g: 0.15, w: [3.0, 2.8], surf: 'tracks' },
-  { n: 'stairs3a', len: 12,  turn: 0,   g: 0.36, w: [2.4, 2.4], surf: 'stair' },
-  { n: 'land3',    len: 9,   turn: 0,   g: 0.06, w: [2.4, 2.4], surf: 'pavement' },
-  { n: 'stairs3b', len: 12,  turn: 0,   g: 0.36, w: [2.4, 2.4], surf: 'stair' },
-  { n: 'join',     len: 26,  turn: -14, g: 0.06, w: [3.6, 3.6], surf: 'asphalt' },
-  { n: 'avenue',   len: 196, turn: 6,   g: 0.115, w: [3.7, 3.7], surf: 'asphalt' },
-  { n: 'plaza',    len: 74,  turn: 16,  g: 0.035, w: [5.4, 5.4], surf: 'asphalt' },
-  { n: 'runout',   len: 56,  turn: 0,   g: 0.005, w: [8, 8], surf: 'asphalt' },
-];
+  { n: 'start',    surf: 'concrete', p: [[16, 0, 0.02, [2.4, 2.4]]] },
+  { n: 'street1',  surf: 'concrete', p: [[34, -8, 0.14, [3.2, 3.4]], [24, -34, 0.15, [3.0, 2.4]], [24, 34, 0.15, [2.4, 2.6]], [18, -6, 0.17, [2.2, 2.2]]] },
+  { n: 'corner1',  surf: 'concrete', p: [[25, 88, 0.09, [3.3, 2.9]]] },
+  { n: 'alley1',   surf: 'pavement', p: [[40, 4, 0.16, [1.9, 1.9]], [20, -12, 0.13, [1.4, 1.4]]] },
+  { n: 'corner2',  surf: 'pavement', p: [[20, -88, 0.07, [2.5, 2.1]]] },
+  { n: 'stairs1a', surf: 'stair',    p: [[32, -3, 0.42, [1.35, 1.35]]] },
+  { n: 'land1',    surf: 'pavement', p: [[7, -5, 0.05, [1.45, 1.45]]] },
+  { n: 'stairs1b', surf: 'stair',    p: [[28, -14, 0.42, [1.3, 1.3]]] },
+  { n: 'land2',    surf: 'pavement', p: [[6, 0, 0.05, [1.45, 1.45]]] },
+  { n: 'stairs1c', surf: 'stair',    p: [[24, 14, 0.42, [1.3, 1.3]]] },
+  { n: 'mirador',  surf: 'concrete', p: [[22, -46, 0.045, [3.6, 3.2]], [22, 16, 0.045, [3.2, 3.2]]] },
+  { n: 'roofs',    surf: 'roof',     p: [[46, 0, 0.18, [3.2, 3.2]]] },
+  { n: 'roofexit', surf: 'deck',     p: [[12, 0, 0.28, [1.6, 1.6]]] },
+  { n: 'dirt1',    surf: 'dirt',     p: [[38, 98, 0.09, [2.8, 2.6]]] },
+  { n: 'dirt2',    surf: 'dirt',     p: [[30, -72, 0.13, [2.4, 2.6]], [12, 10, 0.15, [2.3, 2.3]]] },
+  { n: 'cobble1',  surf: 'cobble',   p: [[18, 6, 0.17, [3.1, 3.1]], [15, 0, 0.16, [3.2, 0.5]], [15, 0, 0.16, [0.5, 3.2]], [38, 4, 0.19, [2.7, 2.7]], [32, 18, 0.16, [2.4, 2.6]]] },
+  { n: 'berm',     surf: 'slats',    p: [[36, 88, 0.06, [4.4, 2.5]]] },
+  { n: 'street2',  surf: 'pavement', p: [[17, -20, 0.13, [2.4, 2.4]], [17, 20, 0.13, [2.4, 2.4]]] },
+  { n: 'stairs2',  surf: 'stair',    p: [[30, 0, 0.38, [2.5, 2.5]]] },
+  { n: 'corner3',  surf: 'concrete', p: [[30, -86, 0.05, [3.6, 3.0]]] },
+  { n: 'mural1',   surf: 'tracks',   p: [[24, -52, 0.15, [2.7, 2.4]], [22, 44, 0.16, [2.4, 2.4]], [24, -50, 0.15, [2.4, 2.4]]] },
+  { n: 'mural2',   surf: 'tracks',   p: [[24, 56, 0.15, [2.6, 2.4]], [22, -32, 0.16, [2.4, 2.4]], [24, 52, 0.15, [2.4, 2.5]]] },
+  { n: 'stairs3a', surf: 'stair',    p: [[12, 0, 0.38, [2.0, 2.0]]] },
+  { n: 'land3',    surf: 'pavement', p: [[8, 0, 0.06, [2.0, 2.0]]] },
+  { n: 'stairs3b', surf: 'stair',    p: [[12, 0, 0.38, [2.0, 2.0]]] },
+  { n: 'join',     surf: 'asphalt',  p: [[28, -44, 0.08, [3.3, 3.3]]] },
+  { n: 'avenue',   surf: 'asphalt',  p: [[22, 0, 0.12, [3.6, 3.6]], [17, 0, 0.12, [3.6, 0.7]], [17, 0, 0.12, [0.7, 3.6]], [66, 4, 0.115, [2.9, 2.9]], [17, 0, 0.115, [3.7, 0.7]], [17, 0, 0.115, [0.7, 3.7]], [44, 2, 0.12, [3.1, 3.1]]] },
+  { n: 'plaza',    surf: 'asphalt',  p: [[74, 16, 0.05, [5.2, 5.2]]] },
+  { n: 'runout',   surf: 'asphalt',  p: [[56, 0, 0.005, [8, 8]]] },
+].map((q) => ({ ...q, len: q.p.reduce((a, x) => a + x[0], 0), turn: q.p.reduce((a, x) => (Math.abs(x[1]) > Math.abs(a) ? x[1] : a), 0) }));
 const TREAD = 0.4;
 
 export class Course {
@@ -46,15 +47,15 @@ export class Course {
     this.X = new Float64Array(n); this.Y = new Float64Array(n); this.Z = new Float64Array(n);
     this.A = new Float64Array(n); this.K = new Float64Array(n); this.WL = new Float64Array(n); this.WR = new Float64Array(n);
     const g = new Float64Array(n), wl = new Float64Array(n), wr = new Float64Array(n);
-    let si = 0;
+    let si = 0, pi = 0, ps = 0;
     for (let i = 0; i < n; i++) {
-      const ss = i * DS; while (si < this.segs.length - 1 && ss >= this.segs[si].s1) si++;
-      const q = this.segs[si], t = (ss - q.s0) / q.len, e = 0.25;
-      this.K[i] = ((q.turn * Math.PI) / 180 / q.len / (1 - e)) * clamp(Math.min(t, 1 - t) / e);
-      g[i] = q.g; wl[i] = q.w[0]; wr[i] = q.w[1];
+      const ss = i * DS; while (si < this.segs.length - 1 && ss >= this.segs[si].s1) { si++; pi = 0; ps = this.segs[si].s0; }
+      const q = this.segs[si]; while (pi < q.p.length - 1 && ss >= ps + q.p[pi][0]) ps += q.p[pi++][0]; const [L, turn, gr, w] = q.p[pi], t = (ss - ps) / L, e = 0.25;
+      this.K[i] = ((turn * Math.PI) / 180 / L / (1 - e)) * clamp(Math.min(t, 1 - t) / e);
+      g[i] = gr; wl[i] = w[0]; wr[i] = w[1];
     }
     const box = (a, r) => { const p = new Float64Array(n + 1); for (let i = 0; i < n; i++) p[i + 1] = p[i] + a[i]; return a.map((_, i) => { const lo = Math.max(0, i - r), hi = Math.min(n, i + r + 1); return (p[hi] - p[lo]) / (hi - lo); }); };
-    const gs = box(box(g, 6), 6); this.WL = box(wl, 7); this.WR = box(wr, 7); this.G = gs;
+    const gs = box(box(g, 6), 6); this.WL = box(box(wl, 10), 7); this.WR = box(box(wr, 10), 7); this.G = gs;
     let x = 0, y = 0, z = 0, a = 0;
     for (let i = 0; i < n; i++) {
       this.X[i] = x; this.Y[i] = y; this.Z[i] = z; this.A[i] = a;
@@ -66,20 +67,21 @@ export class Course {
     const S = this.seg;
     this.flights = this.segs.filter((q) => q.surf === 'stair').map((q) => ({ s0: q.s0, s1: q.s1, n: Math.round(q.len / TREAD) }));
     // Sudden drops: between one roof and the next.
-    this.drops = [{ s: S.roofs.s0 + 17, h: 0.55 }, { s: S.roofs.s0 + 32, h: 0.65 }];
+    this.drops = [{ s: S.street1.s0 + 76, h: 0.32 }, { s: S.roofs.s0 + 17, h: 0.85, roof: 1 }, { s: S.roofs.s0 + 32, h: 1.05, roof: 1 }, { s: S.cobble1.s0 + 96, h: 0.4 }, { s: S.mural2.s0 + 23, h: 0.42 }, { s: S.join.s0 + 24, h: 0.38 }];
     // The start is on a scaffold platform. Every ramp: profile points [s, height above the base], lateral centre and half width.
     const R = (name, u, hw, pts, look) => ({ name, u, hw, pts, look, s0: pts[0][0], s1: pts[pts.length - 1][0] });
     const kick = (s0, L, h, n = 7) => Array.from({ length: n + 1 }, (_, i) => { const t = i / n; return [s0 + L * t, h * (0.62 * t + 0.38 * t * t)]; });
     const a1 = S.alley1.s0, mi = S.mirador, av = S.avenue.s0, st2 = S.stairs2;
     this.ramps = [
       R('startdeck', 0, 1.7, [[-2, 1.9], [7, 1.9], [8.2, 1.78], [16.5, 0.12], [17.3, 0.0]], 'start'),
-      R('alleykick', 0, 1.35, kick(a1 + 20, 5, 0.85), 'dark'),
-      R('roofkick', 0.2, 1.6, kick(mi.s1 - 9.4, 9, 1.0), 'dark'),
-      R('cobblekick', 0.3, 1.5, kick(S.cobble1.s0 + 62, 5.5, 0.8), 'ply'),
-      R('stairgap', 0, 1.7, kick(st2.s0 - 6.6, 6.5, 0.75), 'dark'),
+      R('alleykick', 0, 1.35, kick(a1 + 13, 5, 0.9), 'dark'),
+      R('roofkick', 0.2, 1.6, kick(mi.s1 - 9.4, 9, 1.15), 'dark'),
+      R('cobblekick', 0.2, 1.4, kick(S.cobble1.s0 + 59, 5.5, 0.95), 'ply'),
+      R('stairgap', 0, 1.7, kick(st2.s0 - 6.6, 6.5, 0.85), 'dark'),
       R('landing2', 0, 2.0, [[st2.s1 - 9, 0.35], [st2.s1 - 8.6, 0.42], [st2.s1 + 1.5, 0.3], [st2.s1 + 4.5, 0.0]], 'dark'),
       R('container', 0, 1.17, [[av + 78, 0], [av + 81.6, 0.62], [av + 93.6, 0.62 + 12 * 0.115 + 0.0], [av + 95.1, 0.62 + 13.5 * 0.115 + 0.16]], 'ply'),
       R('carlanding', 0, 1.7, [[av + 102.5, 1.02], [av + 104.6, 1.14], [av + 105.6, 1.12], [av + 114.4, 0.05], [av + 115, 0]], 'ply'),
+      R('finalkick', 0, 1.6, kick(av + 172, 7.5, 1.35), 'dark'),
     ];
     const c = this.rampByName('container'); this.container = { s0: c.pts[1][0], s1: c.pts[2][0], u: 0, hw: 1.17, h: 2.55 };
     this.car = { s: av + 99.9, u: 0 };
@@ -91,8 +93,21 @@ export class Course {
     this.breaks.sort((p, q) => p - q);
     this.startS = 2.2; this.finishS = S.plaza.s1 - 6;
     this.splits = [S.stairs1a.s0, S.dirt1.s0, S.stairs2.s0, S.avenue.s0];
-    this.checkpoints = [this.startS, S.alley1.s0 + 2, S.stairs1a.s0 - 5, S.land1.s0 + 1, S.land2.s0 + 1, S.mirador.s0 + 4, S.roofs.s0 + 2, S.dirt1.s0 + 2, S.dirt2.s0 + 4, S.cobble1.s0 + 8, S.cobble1.s0 + 80, S.berm.s0 + 3, S.street2.s0 + 6, S.corner3.s0 + 7, S.mural1.s0 + 10, S.mural2.s0 + 10, S.land3.s0 + 1, S.join.s0 + 6, S.avenue.s0 + 45, S.avenue.s0 + 122, S.plaza.s0 + 5];
+    this.checkpoints = [this.startS, S.street1.s0 + 30, S.street1.s0 + 60, S.corner1.s0 - 12, S.corner1.s0 + 12, S.alley1.s0 + 2, S.alley1.s0 + 32, S.dirt1.s0 + 22, S.cobble1.s0 + 28, S.mural1.s0 + 34, S.mural2.s0 + 34, S.mural2.s0 + 58, S.berm.s0 + 20, S.avenue.s0 + 20, S.avenue.s0 + 158, S.stairs1a.s0 - 5, S.land1.s0 + 1, S.land2.s0 + 1, S.mirador.s0 + 4, S.roofs.s0 + 2, S.dirt1.s0 + 2, S.dirt2.s0 + 4, S.cobble1.s0 + 8, S.cobble1.s0 + 80, S.berm.s0 + 3, S.street2.s0 + 6, S.corner3.s0 + 7, S.mural1.s0 + 10, S.mural2.s0 + 10, S.land3.s0 + 1, S.join.s0 + 6, S.avenue.s0 + 45, S.avenue.s0 + 122, S.plaza.s0 + 5].sort((a, b) => a - b);
   }
+  /** The line a good rider takes: as straight as the walls allow, over the middle of every ramp. Used by the test riders and the rival. */
+  line() {
+    if (this._ln) return this._ln; const n = Math.floor(this.length), U = new Float64Array(n + 1), lo = new Float64Array(n + 1), hi = new Float64Array(n + 1);
+    for (let s = 0; s <= n; s++) { const m = 0.68; lo[s] = -this.wl(s) + m; hi[s] = this.wr(s) - m; if (lo[s] > hi[s]) lo[s] = hi[s] = (lo[s] + hi[s]) / 2; for (const r of this.ramps) if (s > r.s0 - 5 && s < r.s1 + (/kick|gap/.test(r.name) ? 7 : 1)) { lo[s] = Math.max(lo[s], r.u - r.hw * 0.35); hi[s] = Math.min(hi[s], r.u + r.hw * 0.35); if (lo[s] > hi[s]) lo[s] = hi[s] = r.u; } U[s] = (lo[s] + hi[s]) / 2; }
+    const X = new Float64Array(n + 1), Z = new Float64Array(n + 1), at = (s) => { const p = this.pos(s, U[s], 0); X[s] = p[0]; Z[s] = p[2]; }; for (let s = 0; s <= n; s++) at(s);
+    for (const w of [8, 4, 2, 1]) for (let k = 0; k < 260; k++) for (let s = w; s <= n - w; s++) { const mx = (X[s - w] + X[s + w]) / 2 - X[s], mz = (Z[s - w] + Z[s + w]) / 2 - Z[s], a = this.heading(s); U[s] = clamp(U[s] + (mx * Math.cos(a) + mz * Math.sin(a)) * 0.6, lo[s], hi[s]); at(s); }
+    const K = new Float64Array(n + 1); for (let s = 3; s <= n - 3; s++) { const a = Math.atan2(X[s] - X[s - 3], -(Z[s] - Z[s - 3])), b = Math.atan2(X[s + 3] - X[s], -(Z[s + 3] - Z[s])); let d = b - a; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; K[s] = d / Math.max(0.5, Math.hypot(X[s + 3] - X[s - 3], Z[s + 3] - Z[s - 3]) / 2); }
+    return (this._ln = { n, U, K });
+  }
+  lineU(s) { const l = this.line(), f = clamp(s, 0, l.n - 1.001), i = Math.floor(f); return lerp(l.U[i], l.U[i + 1], f - i); }
+  lineK(s) { const l = this.line(), f = clamp(s, 0, l.n - 1.001), i = Math.floor(f); return lerp(l.K[i], l.K[i + 1], f - i); }
+  /** Direction of the lane itself: turns with the chicanes, not only with the street. */
+  laneDir(s) { const m = (x) => (this.wr(x) - this.wl(x)) / 2; return this.heading(s) + Math.atan((m(s + 2) - m(s - 2)) / 4); }
   rampByName(n) { return this.ramps.find((r) => r.name === n); }
   _lin(arr, s) { const f = clamp(s / DS, 0, this.n - 1.001), i = Math.floor(f); return arr[i] + (arr[i + 1] - arr[i]) * (f - i); }
   segAt(s) { for (const q of this.segs) if (s < q.s1) return q; return this.segs[this.segs.length - 1]; }

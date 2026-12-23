@@ -9,7 +9,7 @@ export const col = (c, k = 1) => { if (Array.isArray(c)) return k === 1 ? c : c.
 export class Batch {
   constructor() { this.m = new Map(); this.chunk = 0; }
   at(s) { this.chunk = Math.floor(s / 60); return this; }
-  g(mat) { const k = mat + '|' + this.chunk; let g = this.m.get(k); if (!g) { g = { mat, p: [], n: [], u: [], c: [], i: [] }; this.m.set(k, g); } return g; }
+  g(mat) { const k = mat + '|' + this.chunk; let g = this.m.get(k); if (!g) { g = { mat, chunk: this.chunk, p: [], n: [], u: [], c: [], i: [] }; this.m.set(k, g); } return g; }
   vert(g, p, n, u, v, c) { g.p.push(p[0], p[1], p[2]); g.n.push(n[0], n[1], n[2]); g.u.push(u, v); g.c.push(c[0], c[1], c[2]); return g.p.length / 3 - 1; }
   /** Quad a-b-c-d counter clockwise seen from the front. uv in metres unless given. cols: one colour or four. */
   quad(mat, a, b, c, d, o = {}) {
@@ -33,7 +33,7 @@ export class Batch {
   build(mats, scene, shadows, opt = {}) {
     const out = []; for (const g of this.m.values()) {
       const M = mats[g.mat]; if (!M) throw new Error('no material ' + g.mat); const q = new THREE.BufferGeometry(); q.setAttribute('position', new THREE.Float32BufferAttribute(g.p, 3)); q.setAttribute('normal', new THREE.Float32BufferAttribute(g.n, 3)); q.setAttribute('uv', new THREE.Float32BufferAttribute(g.u, 2)); q.setAttribute('color', new THREE.Float32BufferAttribute(g.c, 3)); q.setIndex(g.i); q.computeBoundingSphere();
-      const m = new THREE.Mesh(q, M); m.matrixAutoUpdate = false; m.name = g.mat; if (M.userData.order) m.renderOrder = M.userData.order; scene.add(m); if (!M.userData.noShadow) shadows.add(m, M.userData.depth); out.push(m);
+      const m = new THREE.Mesh(q, M); m.matrixAutoUpdate = false; m.name = g.mat; if (opt.pieces) m.userData.piece = opt.pieces + String(g.chunk).padStart(3, '0'); if (M.userData.order) m.renderOrder = M.userData.order; scene.add(m); if (!M.userData.noShadow) shadows.add(m, M.userData.depth); out.push(m);
     } this.m.clear(); return out;
   }
 }

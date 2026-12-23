@@ -9,7 +9,10 @@ export const U = {
   uShM: { value: Array.from({ length: NC }, () => new THREE.Matrix4()) }, uShT: { value: new Array(NC).fill(0.01) },
   uSh0: { value: null }, uSh1: { value: null }, uSh2: { value: null }, uSh3: { value: null },
   uNoise: { value: null }, uCam: { value: new THREE.Vector3() }, uPix: { value: 0.001 },
+  uVP: { value: new THREE.Matrix4() }, uPVP: { value: new THREE.Matrix4() }, uPM: { value: new THREE.Matrix4() }, uMaskA: { value: 1 }, // this and last frame's camera, last frame's movement of the object
 };
+/** Extra outputs of every material: gV = screen motion, share of direct sun, 1; gN = world normal, roughness. */
+export const GOUT = 'layout(location=1) out highp vec4 gV; layout(location=2) out highp vec4 gN;';
 export const ATMOS = /* glsl */`
 uniform vec3 uSun; uniform vec3 uSunCol;
 vec3 skyFogCol(vec3 rd){ float m=max(dot(rd,uSun),0.0); vec3 c=mix(vec3(0.62,0.80,1.02),vec3(0.32,0.55,0.98),clamp(rd.y*2.2,0.0,1.0)); return c*1.05+uSunCol*0.035*pow(m,6.0); }
@@ -25,10 +28,10 @@ float sunShadow(vec3 wp, vec3 n){ float res=1.0, left=1.0; float nl=clamp(dot(n,
 `;
 /** Adds shadows, haze, tint and macro variation to a standard material. */
 export function patch(m, o = {}) {
-  const key = JSON.stringify([o.gray, o.cover, o.paint, o.avg, o.detile, o.macro, o.foliage, o.cards, o.mask, o.vs ? o.vs.id : 0, o.fs ? o.fs.id : 0, o.wet]);
+  const key = JSON.stringify([o.gray, o.cover, o.paint, o.avg, o.detile, o.macro, o.foliage, o.cards, o.mask, o.vs ? o.vs.id : 0, o.fs ? o.fs.id : 0, o.wet, o.micro]);
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, U, o.uniforms || {});
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>\nvarying vec3 vWP; varying vec3 vWN; ${o.vs?.pars || ''}`)
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>\nvarying vec3 vWP; varying vec3 vWN; varying vec3 vOP; varying vec4 vCur; varying vec4 vPrv; uniform mat4 uVP,uPVP,uPM; ${o.vs?.pars || ''}`)
       .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>\n${o.vs?.normal || ''}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>\n${o.vs?.pos || ''}`)
       .replace('#include <project_vertex>', `#include <project_vertex>
@@ -36,9 +39,9 @@ export function patch(m, o = {}) {
       #ifdef USE_INSTANCING
         wp4=instanceMatrix*wp4; wn=mat3(instanceMatrix)*wn;
       #endif
-      vWP=(modelMatrix*wp4).xyz; vWN=normalize(mat3(modelMatrix)*wn); }`);
+      vWP=(modelMatrix*wp4).xyz; vWN=normalize(mat3(modelMatrix)*wn); vOP=position; vCur=uVP*vec4(vWP,1.0); vPrv=uPVP*(uPM*vec4(vWP,1.0)); }`);
     let f = sh.fragmentShader;
-    f = f.replace('#include <common>', `#include <common>\nvarying vec3 vWP; varying vec3 vWN; uniform sampler2D uNoise; uniform vec3 uCam; uniform float uTime; ${ATMOS}${SHADOW} float gSh=1.0; ${o.fs?.pars || ''}`);
+    f = f.replace('#include <common>', `#include <common>\n${GOUT} varying vec3 vWP; varying vec3 vWN; varying vec3 vOP; varying vec4 vCur; varying vec4 vPrv; uniform float uMaskA; uniform sampler2D uNoise; uniform vec3 uCam; uniform float uTime; ${ATMOS}${SHADOW} float gSh=1.0; float gMi=0.5; ${o.fs?.pars || ''}`);
     let mapCode = '#include <map_fragment>';
     if (o.detile) mapCode = `{ vec2 uvA=vMapUv, uvB=vMapUv*0.83+vec2(0.37,0.61); float k=smoothstep(0.42,0.58,texture(uNoise,vMapUv*0.11).g); vec4 a=texture2D(map,uvA), b=texture2D(map,uvB); diffuseColor*=mix(a,b,k); }`;
     if (o.foliage) mapCode += `\n#ifdef USE_MAP\n{ vec2 q=vMapUv*1024.0; float l=log2(max(max(length(dFdx(q)),length(dFdy(q))),1.0)); ${o.cards ? '' : 'diffuseColor.a*=1.0+l*0.28;'} }\n#endif\n`;
@@ -47,9 +50,17 @@ export function patch(m, o = {}) {
     if (o.macro) mapCode += `\n{ vec3 aw=abs(vWN); vec2 q=aw.y>0.6?vWP.xz:(aw.x>aw.z?vWP.zy:vWP.xy); float n1=texture(uNoise,q*0.031).r, n2=texture(uNoise,q*0.19).g; diffuseColor.rgb*=mix(1.0,0.66+0.44*n1+0.24*n2,${o.macro.toFixed(2)}); }`;
     f = f.replace('#include <map_fragment>', mapCode + '\n' + (o.fs?.map || ''));
     if (o.paint) f = f.replace('#include <color_fragment>', '');
-    f = f.replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${o.fs?.rough || ''}`);
+    f = f.replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${o.fs?.rough || ''}${o.micro ? `{ // fine wear for surfaces without scanned maps, fixed to the object itself
+      vec3 ln=abs(cross(dFdx(vOP),dFdy(vOP))); vec2 q=ln.y>max(ln.x,ln.z)?vOP.xz:(ln.x>ln.z?vOP.zy:vOP.xy); vec2 a=texture(uNoise,q*0.9).rg, b=texture(uNoise,q*7.0+0.4).rg; gMi=a.r*0.35+b.g*0.65; roughnessFactor=clamp(roughnessFactor*mix(1.0,0.55+0.9*gMi,${o.micro.toFixed(2)}),0.03,1.0); }` : ''}`);
+    if (o.micro) f = f.replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+      { vec3 sp=-vViewPosition, sx=dFdx(sp), sy=dFdy(sp), r1=cross(sy,normal), r2=cross(normal,sx); float dt=dot(sx,r1)*faceDirection, hh=gMi*0.0022*${o.micro.toFixed(2)}; vec3 gr=sign(dt)*(dFdx(hh)*r1+dFdy(hh)*r2); normal=normalize(abs(dt)*normal-gr); }`);
     f = f.replace('#include <lights_fragment_begin>', THREE.ShaderChunk.lights_fragment_begin.replace('getDirectionalLightInfo( directionalLight, directLight );', `getDirectionalLightInfo( directionalLight, directLight ); { vec3 gn=normalize(vWN); ${o.foliage ? 'gn=uSun;' : 'if(!gl_FrontFacing) gn=-gn;'} gSh=sunShadow(vWP,gn); } directLight.color*=gSh; ${o.foliage ? `{ float tr=pow(clamp(dot(geometryViewDir,-directLight.direction)*0.5+0.5,0.0,1.0),2.0)*0.55+0.16; reflectedLight.directDiffuse+=directLight.color*diffuseColor.rgb*vec3(0.95,1.05,0.55)*tr*0.22; }` : ''}`));
-    f = f.replace('#include <opaque_fragment>', `#include <opaque_fragment>\n${o.fs?.end || ''}\ngl_FragColor.rgb=applyHaze(gl_FragColor.rgb,vWP,uCam);${o.mask ? 'gl_FragColor.a=0.0;' : ''}`);
+    f = f.replace('#include <opaque_fragment>', `#include <opaque_fragment>\n${o.fs?.end || ''}\ngl_FragColor.rgb=applyHaze(gl_FragColor.rgb,vWP,uCam);${o.mask ? 'gl_FragColor.a=uMaskA;' : ''}
+      { vec3 di=reflectedLight.directDiffuse+reflectedLight.directSpecular; float sh=clamp(dot(di,vec3(0.3,0.6,0.1))/max(dot(outgoingLight,vec3(0.3,0.6,0.1)),1e-4),0.0,1.0); float ro=mix(material.roughness,1.0,metalnessFactor);
+      #ifdef USE_CLEARCOAT
+        ro=material.clearcoatRoughness;
+      #endif
+      gV=vec4((vCur.xy/vCur.w-vPrv.xy/vPrv.w)*0.5,sh,1.0); gN=vec4(inverseTransformDirection(normalize(normal),viewMatrix)*0.5+0.5,ro); }`);
     sh.fragmentShader = f;
   };
   m.customProgramCacheKey = () => key; return m;
@@ -69,7 +80,7 @@ export class Shadows {
   update(renderer, cam, focus) {
     const fwd = this.v; cam.getWorldDirection(fwd); const old = renderer.getRenderTarget(), ac = renderer.autoClear; renderer.autoClear = true; this.f++;
     for (let i = 0; i < NC; i++) {
-      if (!this.force) { if (i === 2 && this.f % 3) continue; if (i === 3 && this.f % 30) continue; }
+      if (!this.force) { if (i === 1 && this.f % 2) continue; if (i === 2 && this.f % 4 !== 1) continue; if (i === 3 && this.f % 30) continue; }
       const c = this.cam[i], r = this.r[i], p = (i === 0 ? focus : cam.position).clone(); if (i) { p.addScaledVector(new THREE.Vector3(fwd.x, 0, fwd.z).normalize(), r * 0.72); if (i > 1) p.y -= r * 0.1; }
       const t = (2 * r) / this.size, a = Math.round(p.dot(this.right) / t) * t, b = Math.round(p.dot(this.up) / t) * t, d = Math.round(p.dot(SUN));
       c.position.set(0, 0, 0).addScaledVector(this.right, a).addScaledVector(this.up, b).addScaledVector(SUN, d + 550);
