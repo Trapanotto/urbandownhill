@@ -1,0 +1,89 @@
+// Renderer core: sun shadow cascades, atmosphere and the shared material patch.
+import * as THREE from 'three';
+
+export const SUN = new THREE.Vector3(-0.50, 0.80, 0.42).normalize();
+export const SEA_Y = 0;
+const NC = 4;
+export const U = {
+  uTime: { value: 0 }, uSun: { value: SUN }, uSunCol: { value: new THREE.Color(1.0, 0.94, 0.84).multiplyScalar(7.4) },
+  uShM: { value: Array.from({ length: NC }, () => new THREE.Matrix4()) }, uShT: { value: new Array(NC).fill(0.01) },
+  uSh0: { value: null }, uSh1: { value: null }, uSh2: { value: null }, uSh3: { value: null },
+  uNoise: { value: null }, uCam: { value: new THREE.Vector3() }, uPix: { value: 0.001 },
+};
+export const ATMOS = /* glsl */`
+uniform vec3 uSun; uniform vec3 uSunCol;
+vec3 skyFogCol(vec3 rd){ float m=max(dot(rd,uSun),0.0); vec3 c=mix(vec3(0.62,0.80,1.02),vec3(0.32,0.55,0.98),clamp(rd.y*2.2,0.0,1.0)); return c*1.05+uSunCol*0.035*pow(m,6.0); }
+vec3 applyHaze(vec3 col, vec3 wp, vec3 cam){ vec3 d=wp-cam; float L=length(d); vec3 rd=d/max(L,1e-3); float hy=max(0.5*(wp.y+cam.y),0.0); float dens=mix(1.0,0.45,clamp(hy/320.0,0.0,1.0)); vec3 e=exp(-L*dens*vec3(0.00021,0.00027,0.00038)); return col*e+skyFogCol(vec3(rd.x,max(rd.y,0.02),rd.z))*(1.0-e); }
+`;
+const SHADOW = /* glsl */`
+uniform mat4 uShM[4]; uniform float uShT[4]; uniform highp sampler2DShadow uSh0,uSh1,uSh2,uSh3;
+float shTap(int c, vec3 p){ float r=1.0; if(c==0) r=texture(uSh0,p); else if(c==1) r=texture(uSh1,p); else if(c==2) r=texture(uSh2,p); else r=texture(uSh3,p); return r; }
+float shPcf(int c, vec3 p){ float t=1.0/2048.0, s=0.0; float r=c==0?1.6:(c==1?1.15:1.0); for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){ float w=(x==0?2.0:1.0)*(y==0?2.0:1.0); s+=w*shTap(c,vec3(p.xy+vec2(x,y)*t*r,p.z)); } return s/16.0; }
+float sunShadow(vec3 wp, vec3 n){ float res=1.0, left=1.0; float nl=clamp(dot(n,uSun),0.0,1.0);
+ for(int c=0;c<4;c++){ vec3 q=wp+n*uShT[c]*(1.2+1.6*(1.0-nl)); vec4 h=uShM[c]*vec4(q,1.0); vec3 p=h.xyz*0.5+0.5; vec2 e=abs(h.xy); float m=max(e.x,e.y); if(m<0.985&&p.z<1.0){ float s=shPcf(c,p); float b=c<3?1.0-smoothstep(0.86,0.98,m):1.0; res-=left*b*(1.0-s); left*=1.0-b; if(left<0.01) break; } }
+ return clamp(res,0.0,1.0); }
+`;
+/** Adds shadows, haze, tint and macro variation to a standard material. */
+export function patch(m, o = {}) {
+  const key = JSON.stringify([o.gray, o.cover, o.paint, o.avg, o.detile, o.macro, o.foliage, o.cards, o.mask, o.vs ? o.vs.id : 0, o.fs ? o.fs.id : 0, o.wet]);
+  m.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, U, o.uniforms || {});
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', `#include <common>\nvarying vec3 vWP; varying vec3 vWN; ${o.vs?.pars || ''}`)
+      .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>\n${o.vs?.normal || ''}`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>\n${o.vs?.pos || ''}`)
+      .replace('#include <project_vertex>', `#include <project_vertex>
+      { vec4 wp4=vec4(transformed,1.0); vec3 wn=objectNormal;
+      #ifdef USE_INSTANCING
+        wp4=instanceMatrix*wp4; wn=mat3(instanceMatrix)*wn;
+      #endif
+      vWP=(modelMatrix*wp4).xyz; vWN=normalize(mat3(modelMatrix)*wn); }`);
+    let f = sh.fragmentShader;
+    f = f.replace('#include <common>', `#include <common>\nvarying vec3 vWP; varying vec3 vWN; uniform sampler2D uNoise; uniform vec3 uCam; uniform float uTime; ${ATMOS}${SHADOW} float gSh=1.0; ${o.fs?.pars || ''}`);
+    let mapCode = '#include <map_fragment>';
+    if (o.detile) mapCode = `{ vec2 uvA=vMapUv, uvB=vMapUv*0.83+vec2(0.37,0.61); float k=smoothstep(0.42,0.58,texture(uNoise,vMapUv*0.11).g); vec4 a=texture2D(map,uvA), b=texture2D(map,uvB); diffuseColor*=mix(a,b,k); }`;
+    if (o.foliage) mapCode += `\n#ifdef USE_MAP\n{ vec2 q=vMapUv*1024.0; float l=log2(max(max(length(dFdx(q)),length(dFdy(q))),1.0)); ${o.cards ? '' : 'diffuseColor.a*=1.0+l*0.28;'} }\n#endif\n`;
+    if (o.paint) mapCode += `\n{ float l=dot(diffuseColor.rgb,vec3(0.33)); float pm=smoothstep(${o.paint[0].toFixed(3)},${o.paint[1].toFixed(3)},l); vec3 pc=mix(vec3(dot(vColor.rgb,vec3(0.3,0.59,0.11))),vColor.rgb,0.76)*0.80; float cv=0.0; ${o.cover ? 'vec3 aw=abs(vWN); vec2 cq=aw.x>aw.z?vWP.zy:vWP.xy; cv=smoothstep(0.40,0.52,texture(uNoise,cq*vec2(0.045,0.075)+0.31).r*0.7+texture(uNoise,cq*0.21).g*0.3); pm=max(pm,cv);' : ''} vec3 painted=pc*mix(l/${(o.avg || 0.5).toFixed(3)},1.0,cv*0.75); diffuseColor.rgb=mix(diffuseColor.rgb*(0.45+0.55*dot(vColor.rgb,vec3(0.33))),painted,pm); }`;
+    else if (o.avg) mapCode += `\ndiffuseColor.rgb=diffuseColor.rgb/${o.avg.toFixed(3)};${o.gray ? ` diffuseColor.rgb=mix(diffuseColor.rgb,vec3(dot(diffuseColor.rgb,vec3(0.3,0.6,0.1)))*vec3(0.97,1.0,1.04),${o.gray.toFixed(2)});` : ''}`;
+    if (o.macro) mapCode += `\n{ vec3 aw=abs(vWN); vec2 q=aw.y>0.6?vWP.xz:(aw.x>aw.z?vWP.zy:vWP.xy); float n1=texture(uNoise,q*0.031).r, n2=texture(uNoise,q*0.19).g; diffuseColor.rgb*=mix(1.0,0.66+0.44*n1+0.24*n2,${o.macro.toFixed(2)}); }`;
+    f = f.replace('#include <map_fragment>', mapCode + '\n' + (o.fs?.map || ''));
+    if (o.paint) f = f.replace('#include <color_fragment>', '');
+    f = f.replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${o.fs?.rough || ''}`);
+    f = f.replace('#include <lights_fragment_begin>', THREE.ShaderChunk.lights_fragment_begin.replace('getDirectionalLightInfo( directionalLight, directLight );', `getDirectionalLightInfo( directionalLight, directLight ); { vec3 gn=normalize(vWN); ${o.foliage ? 'gn=uSun;' : 'if(!gl_FrontFacing) gn=-gn;'} gSh=sunShadow(vWP,gn); } directLight.color*=gSh; ${o.foliage ? `{ float tr=pow(clamp(dot(geometryViewDir,-directLight.direction)*0.5+0.5,0.0,1.0),2.0)*0.55+0.16; reflectedLight.directDiffuse+=directLight.color*diffuseColor.rgb*vec3(0.95,1.05,0.55)*tr*0.22; }` : ''}`));
+    f = f.replace('#include <opaque_fragment>', `#include <opaque_fragment>\n${o.fs?.end || ''}\ngl_FragColor.rgb=applyHaze(gl_FragColor.rgb,vWP,uCam);${o.mask ? 'gl_FragColor.a=0.0;' : ''}`);
+    sh.fragmentShader = f;
+  };
+  m.customProgramCacheKey = () => key; return m;
+}
+
+/** Four sun cascades. Things that cast shadows live in their own scene with plain depth materials. */
+export class Shadows {
+  constructor(size = 2048) {
+    this.scene = new THREE.Scene(); this.scene.matrixWorldAutoUpdate = true; this.r = [4.6, 22, 85, 420]; this.f = 0;
+    this.cam = this.r.map((r) => { const c = new THREE.OrthographicCamera(-r, r, r, -r, 0, 1100); if (r > 5 && r < 200) c.layers.enable(2); return c; }); // layer 2: instanced casters too far away to matter for the closest cascade
+    this.rt = this.r.map((r, i) => { const d = new THREE.DepthTexture(size, size, THREE.UnsignedIntType); d.compareFunction = THREE.LessEqualCompare; d.minFilter = d.magFilter = THREE.LinearFilter; const t = new THREE.WebGLRenderTarget(size, size, { depthTexture: d, format: THREE.RedFormat, generateMipmaps: false }); U['uSh' + i].value = d; U.uShT.value[i] = (2 * r) / size; return t; });
+    this.size = size; this.right = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), SUN).normalize(); this.up = new THREE.Vector3().crossVectors(SUN, this.right);
+    this.solid = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide, colorWrite: false });
+    this.v = new THREE.Vector3(); this.force = true;
+  }
+  add(mesh, mat) { const m = mesh.isInstancedMesh ? new THREE.InstancedMesh(mesh.geometry, mat || this.solid, 1) : new THREE.Mesh(mesh.geometry, mat || this.solid); if (mesh.isInstancedMesh) { m.instanceMatrix = mesh.instanceMatrix; m.count = mesh.count; m.boundingSphere = mesh.boundingSphere; } m.matrixAutoUpdate = false; m.matrix = mesh.matrix; m.frustumCulled = mesh.frustumCulled; this.scene.add(m); return m; }
+  update(renderer, cam, focus) {
+    const fwd = this.v; cam.getWorldDirection(fwd); const old = renderer.getRenderTarget(), ac = renderer.autoClear; renderer.autoClear = true; this.f++;
+    for (let i = 0; i < NC; i++) {
+      if (!this.force) { if (i === 2 && this.f % 3) continue; if (i === 3 && this.f % 30) continue; }
+      const c = this.cam[i], r = this.r[i], p = (i === 0 ? focus : cam.position).clone(); if (i) { p.addScaledVector(new THREE.Vector3(fwd.x, 0, fwd.z).normalize(), r * 0.72); if (i > 1) p.y -= r * 0.1; }
+      const t = (2 * r) / this.size, a = Math.round(p.dot(this.right) / t) * t, b = Math.round(p.dot(this.up) / t) * t, d = Math.round(p.dot(SUN));
+      c.position.set(0, 0, 0).addScaledVector(this.right, a).addScaledVector(this.up, b).addScaledVector(SUN, d + 550);
+      c.matrix.makeBasis(this.right, this.up, SUN).setPosition(c.position); c.matrixAutoUpdate = false; c.matrixWorld.copy(c.matrix); c.matrixWorldInverse.copy(c.matrix).invert(); c.matrixWorldAutoUpdate = false;
+      this.onCascade?.(i, c);
+      renderer.setRenderTarget(this.rt[i]); renderer.clear(); renderer.render(this.scene, c); U.uShM.value[i].multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse);
+    }
+    this.force = false; renderer.setRenderTarget(old); renderer.autoClear = ac;
+  }
+}
+export function makeNoise() { // Tiling value noise in two channels, for macro variation.
+  const n = 256, d = new Uint8Array(n * n * 4), grid = (g, s) => { const a = new Float32Array(g * g); let h = s; for (let i = 0; i < a.length; i++) { h = (Math.imul(h, 1664525) + 1013904223) >>> 0; a[i] = h / 4294967296; } return a; };
+  const ch = [3, 77].map((seed) => { const o = new Float32Array(n * n); let amp = 0.5; for (let g = 8, k = 0; k < 5; k++, g *= 2, amp *= 0.55) { const G = grid(g, seed + k * 31); for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const fx = (x / n) * g, fy = (y / n) * g, ix = fx | 0, iy = fy | 0; let tx = fx - ix, ty = fy - iy; tx *= tx * (3 - 2 * tx); ty *= ty * (3 - 2 * ty); const q = (i, j) => G[((iy + j) % g) * g + ((ix + i) % g)]; o[y * n + x] += amp * ((q(0, 0) * (1 - tx) + q(1, 0) * tx) * (1 - ty) + (q(0, 1) * (1 - tx) + q(1, 1) * tx) * ty); } } return o; });
+  for (const o of ch) { let lo = 9, hi = -9; for (const v of o) { lo = Math.min(lo, v); hi = Math.max(hi, v); } for (let i = 0; i < o.length; i++) o[i] = (o[i] - lo) / (hi - lo); }
+  for (let i = 0; i < n * n; i++) { d[i * 4] = ch[0][i] * 255; d[i * 4 + 1] = ch[1][i] * 255; d[i * 4 + 2] = ch[0][(i * 7) % (n * n)] * 255; d[i * 4 + 3] = 255; }
+  const t = new THREE.DataTexture(d, n, n); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.needsUpdate = true; return t;
+}
