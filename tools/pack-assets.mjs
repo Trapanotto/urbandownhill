@@ -17,7 +17,7 @@ function plant(file, skip) { const b = fs.readFileSync(file), hl = b.readUInt32L
   h.lods = h.lods.slice(skip); const j = Buffer.from(JSON.stringify(h)), L = Buffer.alloc(4); L.writeUInt32LE(j.length); return gz(Buffer.concat([L, j, ...out])); }
 const jobs = [], job = (f) => jobs.push(f), ls = (d) => fs.readdirSync(IN + d);
 for (const f of ls('tex')) { const [, n, k] = f.match(/^(.*)_(diff|nor|arm)\.webp$/) || []; if (!n || !code.includes(`'${n}'`) && !code.includes(`tex/${n}_`)) continue; const q = { diff: 82, nor: 86, arm: 78 }[k], src = IN + 'tex/' + f, u = 'tex/' + f, tall = /palm/.test(n) ? 2 : 1;
-  job(async () => put('full', u, await img(src, (k === 'arm' ? 512 : 1024) * tall, q))); job(async () => put('lite', u, await img(src, (k === 'arm' ? 256 : 512) * tall, q - 6))); if (HI.includes(n) && k !== 'arm') job(async () => put('hi', u, await img(src, 2048, q))); }
+  job(async () => put('full', u, await img(src, (k === 'arm' ? 512 : 1024) * tall, q))); if (k !== 'arm') job(async () => put('lite', u, await img(src, 512 * tall, q - 6))); if (HI.includes(n) && k !== 'arm') job(async () => put('hi', u, await img(src, 2048, q))); }
 for (const f of ls('art')) { const u = 'art/' + f; job(async () => put('full', u, await img(IN + u, 2048, 84))); job(async () => put('lite', u, await img(IN + u, 1024, 80))); }
 for (const f of ls('rider').filter((f) => f.startsWith('body'))) { const u = 'rider/' + f; job(async () => put('full', u, await img(IN + u, 2048, 84))); job(async () => put('lite', u, await img(IN + u, 1024, 80))); }
 { const b = gz(fs.readFileSync(IN + 'rider/rider.json')); put('full', 'rider/rider.json', b); put('lite', 'rider/rider.json', b); }

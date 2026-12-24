@@ -1,5 +1,6 @@
 // Collects static geometry per material and per 60 m of track, so off-screen parts are culled.
 import * as THREE from 'three';
+import { LITE } from './assets.js';
 const V = (a) => (Array.isArray(a) ? a : [a.x, a.y, a.z]);
 const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 const norm = (a) => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; };
@@ -32,7 +33,7 @@ export class Batch {
   }
   build(mats, scene, shadows, opt = {}) {
     const out = []; for (const g of this.m.values()) {
-      const M = mats[g.mat]; if (!M) throw new Error('no material ' + g.mat); const q = new THREE.BufferGeometry(); q.setAttribute('position', new THREE.Float32BufferAttribute(g.p, 3)); q.setAttribute('normal', new THREE.Float32BufferAttribute(g.n, 3)); q.setAttribute('uv', new THREE.Float32BufferAttribute(g.u, 2)); q.setAttribute('color', new THREE.Float32BufferAttribute(g.c, 3)); q.setIndex(g.i); q.computeBoundingSphere();
+      const M = mats[g.mat]; if (!M) throw new Error('no material ' + g.mat); const q = new THREE.BufferGeometry(); q.setAttribute('position', new THREE.Float32BufferAttribute(g.p, 3)); if (LITE) { const n = g.n.length / 3, a = new Int8Array(n * 4); for (let i = 0; i < n; i++) for (let k = 0; k < 3; k++) a[i * 4 + k] = Math.round(g.n[i * 3 + k] * 127); q.setAttribute('normal', new THREE.BufferAttribute(a, 4, true)); } else q.setAttribute('normal', new THREE.Float32BufferAttribute(g.n, 3)); q.setAttribute('uv', new THREE.Float32BufferAttribute(g.u, 2)); q.setAttribute('color', new THREE.Float32BufferAttribute(g.c, 3)); q.setIndex(g.i); q.computeBoundingSphere();
       const m = new THREE.Mesh(q, M); m.matrixAutoUpdate = false; m.name = g.mat; if (opt.pieces) m.userData.piece = opt.pieces + String(g.chunk).padStart(3, '0'); if (M.userData.order) m.renderOrder = M.userData.order; scene.add(m); if (!M.userData.noShadow) shadows.add(m, M.userData.depth); out.push(m);
     } this.m.clear(); return out;
   }

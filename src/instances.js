@@ -1,6 +1,8 @@
 // Culled instancing with detail levels, used for spectators, barriers and plants.
 import * as THREE from 'three';
 const _m = new THREE.Matrix4(), _f = new THREE.Frustum(), _s = new THREE.Sphere();
+/** How much detail the device can take: 1 full, lower draws less and nearer. */
+export const DET = { v: 1 };
 export class InstSet {
   /** lods: [{parts:[{geo, mat, depth}], max}] ordered near to far. extra: per instance vec4 names -> Float32Array */
   constructor(lods, items, o = {}) {
@@ -11,11 +13,11 @@ export class InstSet {
   }
   addTo(scene, shScene) { for (const l of this.lods) for (const m of l.meshes) scene.add(m); for (const l of this.shadow) for (const m of l.meshes) shScene.add(m); return this; }
   update(fr, cam) {
-    for (const l of this.lods) l.n = 0; for (const l of this.shadow) l.n = 0; const { M, C, E, n, r } = this, p = cam.position;
+    for (const l of this.lods) l.n = 0; for (const l of this.shadow) l.n = 0; const { M, C, E, n, r } = this, p = cam.position, K = DET.v, K1 = Math.max(K, 0.62), z1 = this.lods[this.lods.length - 1], keep = this.E && K < 1 ? 0.35 + 0.65 * K : 1;
     for (let i = 0; i < n; i++) {
       const x = C[i * 3], y = C[i * 3 + 1], z = C[i * 3 + 2], dx = x - p.x, dy = y - p.y, dz = z - p.z, d = Math.sqrt(dx * dx + dy * dy + dz * dz);
-      for (const l of this.shadow) if (d < l.max) { l.im.array.set(M.subarray(i * 16, i * 16 + 16), l.n * 16); if (E) l.ex.array.set(E.subarray(i * 4, i * 4 + 4), l.n * 4); l.n++; break; }
-      let L = null; for (const l of this.lods) if (d < l.max) { L = l; break; } if (!L || L.n >= L.cap) continue; _s.center.set(x, y, z); _s.radius = r; if (!fr.intersectsSphere(_s)) continue;
+      if (keep < 1 && (i * 0.6180339) % 1 > keep) continue; for (const l of this.shadow) if (d < l.max * K) { l.im.array.set(M.subarray(i * 16, i * 16 + 16), l.n * 16); if (E) l.ex.array.set(E.subarray(i * 4, i * 4 + 4), l.n * 4); l.n++; break; }
+      let L = null; for (const l of this.lods) if (d < l.max * (l === z1 ? K1 : K)) { L = l; break; } if (!L || L.n >= L.cap) continue; _s.center.set(x, y, z); _s.radius = r; if (!fr.intersectsSphere(_s)) continue;
       L.im.array.set(M.subarray(i * 16, i * 16 + 16), L.n * 16); if (E) L.ex.array.set(E.subarray(i * 4, i * 4 + 4), L.n * 4); L.n++;
     }
     for (const l of [...this.lods, ...this.shadow]) { l.im.clearUpdateRanges(); l.im.addUpdateRange(0, l.n * 16); l.im.needsUpdate = true; if (l.ex) { l.ex.clearUpdateRanges(); l.ex.addUpdateRange(0, l.n * 4); l.ex.needsUpdate = true; } for (const m of l.meshes) { m.count = l.n; m.visible = l.n > 0; } }

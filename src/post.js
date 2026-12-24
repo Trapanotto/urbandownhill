@@ -2,6 +2,7 @@
 // per-object motion blur, bloom, auto exposure, filmic tone mapping, lens curve and grading.
 import * as THREE from 'three';
 import { SUN, ATMOS, U } from './core.js';
+import { LITE } from './assets.js';
 const VS = `varying vec2 v; void main(){ v=uv; gl_Position=vec4(position.xy,0.0,1.0); }`;
 const pass = (fs, un) => new THREE.ShaderMaterial({ vertexShader: VS, fragmentShader: `varying vec2 v;\n${fs}`, uniforms: un, depthTest: false, depthWrite: false, toneMapped: false });
 const RT = (w, h, o = {}) => new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: false, ...o });
@@ -72,14 +73,14 @@ export class Post {
     this.e = [0, 1].map(() => RT(1, 1, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, })); this.l = RT(1, 1);
   }
   /** level 0 Light: straight to bloom and tone curve with hardware anti-aliasing. 1 Fast: no reflections. 2, 3: everything. */
-  resize(w, h, ss = 1.12, level = 3) {
+  resize(w, h, ss = 1.12, level = 3, low = false) {
     this.level = level;
     for (const k of ['main', 'a0', 'a1', 'm', 'k', 's', 'h0', 'h1']) { this[k]?.depthTexture?.dispose(); this[k]?.dispose(); } this.b?.forEach((t) => t.dispose());
     const mx = Math.min(1, Math.sqrt(3.7e6 / (w * h * ss * ss))); ss *= mx; const W = Math.round(w * ss), H = Math.round(h * ss), W2 = W >> 1, H2 = H >> 1; this.W = W; this.H = H; this.w = w; this.h = h;
-    if (level === 0) { this.main = RT(W, H, { depthBuffer: true, samples: 4 }); } else { const d = new THREE.DepthTexture(W, H, THREE.UnsignedIntType); this.main = RT(W, H, { depthBuffer: true, depthTexture: d, count: 3, minFilter: THREE.LinearFilter }); { const n = this.main.textures[2]; n.type = THREE.UnsignedByteType; for (const q of [this.main.textures[1], n]) q.minFilter = q.magFilter = THREE.NearestFilter; } this.k = RT(W, H); this.h0 = RT(W, H); this.h1 = RT(W, H); this.s = RT(W2, H2);
+    if (level === 0) { const slim = LITE && this.r.extensions.has('EXT_color_buffer_float') ? { format: THREE.RGBFormat, type: THREE.UnsignedInt101111Type } : {}; this.main = RT(W, H, { depthBuffer: true, samples: low ? 2 : 4, ...slim }); } else { const d = new THREE.DepthTexture(W, H, THREE.UnsignedIntType); this.main = RT(W, H, { depthBuffer: true, depthTexture: d, count: 3, minFilter: THREE.LinearFilter }); { const n = this.main.textures[2]; n.type = THREE.UnsignedByteType; for (const q of [this.main.textures[1], n]) q.minFilter = q.magFilter = THREE.NearestFilter; } this.k = RT(W, H); this.h0 = RT(W, H); this.h1 = RT(W, H); this.s = RT(W2, H2);
     this.a0 = RT(W2, H2, { type: THREE.UnsignedByteType }); this.a1 = RT(W2, H2, { type: THREE.UnsignedByteType }); this.m = RT(W, H); }
-    this.b = []; let x = Math.max(2, W2 >> 1), y = Math.max(2, H2 >> 1); for (let i = 0; i < 5; i++) { this.b.push(RT(x, y)); x = Math.max(2, x >> 1); y = Math.max(2, y >> 1); }
-    this.b2 = this.b.slice(0, 4).map((t) => RT(t.width, t.height)); this.first = true;
+    this.b = []; let x = Math.max(2, W2 >> 1), y = Math.max(2, H2 >> 1); for (let i = 0; i < (LITE ? 3 : 5); i++) { this.b.push(RT(x, y)); x = Math.max(2, x >> 1); y = Math.max(2, y >> 1); }
+    this.b2 = this.b.slice(0, -1).map((t) => RT(t.width, t.height)); this.first = true;
   }
   /** Hands every shader of the pipeline to the graphics driver ahead of time. */
   compile() { const s = new THREE.Scene(), all = [this.ao, this.blur, this.ssr, this.comp, this.taa, this.mb]; for (const m of [this.down, this.up, this.lum, this.adapt, this.final, ...(this.level ? all : [])]) { const q = new THREE.Mesh(this.quad.geometry, m); q.frustumCulled = false; s.add(q); } this.r.setRenderTarget(this.b[0]); this.r.compile(s, this.cam); this.r.setRenderTarget(null); }
@@ -97,9 +98,9 @@ export class Post {
     const size = new THREE.Vector2(this.W, this.H); set(this.taa, { tC: this.k.texture, tH: this.h1.texture, tV: MV, tD: D, uNF: nf, uInv: inv, uPrev: this.pPrev, uR: size, uK: cut ? 1 : 0.09 }); this.run(this.taa, this.h0);
     set(this.mb, { tC: this.h0.texture, tV: MV, tD: D, uNF: nf, uInv: inv, uPrev: this.pPrev, uS: opt.blur ?? Math.min(1.2, (1 / 60 / Math.max(dt, 1 / 240)) * 0.55), uF: F % 16, uR: size }); this.run(this.mb, this.m); [this.h0, this.h1] = [this.h1, this.h0]; }
     this.pPrev.copy(this.vp);
-    const d = this.down.uniforms; let src = img; for (let i = 0; i < 5; i++) { d.tC.value = src.texture; d.uE.value.set(0.75 / this.b[i].width, 0.75 / this.b[i].height); d.uT.value = i === 0 ? 1.0 : 0; this.run(this.down, this.b[i]); src = this.b[i]; }
+    const d = this.down.uniforms; let src = img; for (let i = 0; i < this.b.length; i++) { d.tC.value = src.texture; d.uE.value.set(0.75 / this.b[i].width, 0.75 / this.b[i].height); d.uT.value = i === 0 ? 1.0 : 0; this.run(this.down, this.b[i]); src = this.b[i]; }
     this.lum.uniforms.tC.value = this.b[0].texture; this.run(this.lum, this.l); const ad = this.adapt.uniforms; ad.tC.value = this.l.texture; ad.tP.value = this.e[0].texture; ad.uK.value = this.first || opt.cut ? 1 : 1 - Math.exp(-dt * 3.2); this.run(this.adapt, this.e[1]); this.e.reverse();
-    const up = this.up.uniforms; let c = this.b[4]; for (let i = 3; i >= 0; i--) { up.tC.value = c.texture; up.tB.value = this.b[i].texture; up.uE.value.set(1 / c.width, 1 / c.height); this.run(this.up, this.b2[i]); c = this.b2[i]; }
+    const up = this.up.uniforms; let c = this.b[this.b.length - 1]; for (let i = this.b.length - 2; i >= 0; i--) { up.tC.value = c.texture; up.tB.value = this.b[i].texture; up.uE.value.set(1 / c.width, 1 / c.height); this.run(this.up, this.b2[i]); c = this.b2[i]; }
     const f = this.final.uniforms; f.tC.value = img.texture; f.tB.value = c.texture; f.tE.value = this.e[0].texture; f.uR.value.set(this.w, this.h); f.uTime.value = opt.time || 0; f.uFlash.value = opt.flash || 0; f.uFade.value = opt.fade || 0; f.uGray.value = opt.gray || 0; f.uBlood.value = opt.blood || 0; f.uSeed.value = opt.seed || 0; f.uHurt.value = opt.hurt || 0; f.uDrip.value = opt.drip || 0; f.uK.value = opt.lens ?? LENS; this.run(this.final, null); this.first = false;
   }
 }

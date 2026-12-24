@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { patch } from './core.js';
 
 /** Unit houses: 1 wide (x), 1 high (y, without the roof) and 1 deep (z). kk: 0 wall, 1 roof, 2 foundation, 3 plain wall. ww: extent of the wall in its own plane. */
-export function houseShape(v) {
+export function houseShape(v, plain) {
   const p = [], n = [], k = [], w = [], ix = [];
   const q = (a, b, c, d, nn, kk, e = [0, 1, 0, 1]) => { const i = p.length / 3; p.push(...a, ...b, ...c, ...d); for (let j = 0; j < 4; j++) { n.push(...nn); k.push(kk); w.push(...e); } ix.push(i, i + 1, i + 2, i, i + 2, i + 3); };
   const tri = (a, b, c, nn, kk) => { const i = p.length / 3; p.push(...a, ...b, ...c); for (let j = 0; j < 3; j++) { n.push(...nn); k.push(kk); w.push(0, 1, 0, 1); } ix.push(i, i + 1, i + 2); };
@@ -18,7 +18,7 @@ export function houseShape(v) {
   if (v === 3) { walls(-0.5, 0.5, -0.5, 0.5, 0, 1); q([-0.5, 0.95, 0.5], [0.5, 0.95, 0.5], [0.5, 0.95, -0.5], [-0.5, 0.95, -0.5], [0, 1, 0], 1); box(-0.36, 0.0, -0.4, -0.05, 0.95, 1.24, 3); box(0.2, 0.36, -0.3, -0.12, 0.95, 1.15, 2, 2); } // flat, stair hut and water tank
   if (v === 4) { walls(-0.5, 0.5, -0.5, 0.05, 0, 1); shed(-0.5, 0.5, -0.5, 0.05, 1, 0.02, 0.16); walls(-0.5, 0.5, 0.05, 0.5, 0, 0.55); shed(-0.5, 0.5, 0.05, 0.5, 0.55, 0.0, 0.1); } // stepped down the slope
   if (v === 5) { walls(-0.5, 0.12, -0.5, 0.5, 0, 1); gable(-0.5, 0.12, -0.5, 0.5, 1, 0.24); walls(0.12, 0.5, -0.5, 0.2, 0, 0.72); shed(0.12, 0.5, -0.5, 0.2, 0.72, 0.02, 0.12); } // L shaped
-  if (v === 6) { walls(-0.5, 0.5, -0.5, 0.5, 0, 1); shed(-0.5, 0.5, -0.5, 0.5, 1, 0.02, 0.16); box(-0.42, 0.42, 0.5, 0.68, 0.46, 0.5, 2, 2); for (const x of [-0.42, -0.02, 0.38]) box(x, x + 0.04, 0.64, 0.68, -1, 0.46, 2, 2); box(-0.42, 0.42, 0.66, 0.68, 0.62, 0.65, 2, 2); for (let i = 0; i < 9; i++) box(-0.42 + i * 0.1, -0.405 + i * 0.1, 0.665, 0.675, 0.5, 0.62, 2, 2); q([-0.5, 0.82, 0.74], [0.5, 0.82, 0.74], [0.5, 0.95, 0.5], [-0.5, 0.95, 0.5], [0, 0.87, 0.5], 1); } // balcony on posts
+  if (v === 6) { walls(-0.5, 0.5, -0.5, 0.5, 0, 1); shed(-0.5, 0.5, -0.5, 0.5, 1, 0.02, 0.16); box(-0.42, 0.42, 0.5, 0.68, 0.46, 0.5, 2, 2); if (!plain) for (const x of [-0.42, -0.02, 0.38]) box(x, x + 0.04, 0.64, 0.68, -1, 0.46, 2, 2); box(-0.42, 0.42, 0.66, 0.68, 0.62, 0.65, 2, 2); if (!plain) for (let i = 0; i < 9; i++) box(-0.42 + i * 0.1, -0.405 + i * 0.1, 0.665, 0.675, 0.5, 0.62, 2, 2); q([-0.5, 0.82, 0.74], [0.5, 0.82, 0.74], [0.5, 0.95, 0.5], [-0.5, 0.95, 0.5], [0, 0.87, 0.5], 1); } // balcony on posts
   if (v === 7) { walls(-0.5, 0.5, -0.5, 0.5, 0, 1); gable(-0.5, 0.5, -0.5, 0.5, 1, 0.34); box(-0.16, 0.16, 0.08, 0.36, 1.05, 1.27, 0); } // gable with a dormer
   const G = new THREE.BufferGeometry(); G.setAttribute('position', new THREE.Float32BufferAttribute(p, 3)); G.setAttribute('normal', new THREE.Float32BufferAttribute(n, 3)); G.setAttribute('kk', new THREE.Float32BufferAttribute(k, 1)); G.setAttribute('ww', new THREE.Float32BufferAttribute(w, 4)); G.setIndex(ix); return G;
 }

@@ -1,13 +1,13 @@
 // Every surface in the game, built from scanned textures plus the painted art.
 import * as THREE from 'three';
-import { tex, copy } from './assets.js';
+import { LITE, tex, copy } from './assets.js';
 import { patch, U } from './core.js';
 const A = 'assets/';
 export function loadMaterials() {
   const M = {};
   // uv are in metres; r = size of one texture repeat in metres.
-  const pbr = (key, n, r, o = {}) => { const m = new THREE.MeshStandardMaterial({ map: copy(`tex/${n}_diff.webp`, true), normalMap: copy(`tex/${n}_nor.webp`, false), vertexColors: true, roughness: o.rough ?? 1, metalness: o.metal ?? 0, side: o.side ?? THREE.FrontSide, envMapIntensity: o.env ?? 1 });
-    if (!o.noarm) { m.roughnessMap = copy(`tex/${n}_arm.webp`, false); m.aoMap = m.roughnessMap; if (o.metalMap) { m.metalnessMap = m.roughnessMap; m.metalness = 1; } }
+  const pbr = (key, n, r, o = {}) => { const m = new THREE.MeshStandardMaterial({ map: copy(`tex/${n}_diff.webp`, true), normalMap: copy(`tex/${n}_nor.webp`, false), vertexColors: true, roughness: o.rough ?? (LITE ? 0.86 : 1), metalness: o.metal ?? 0, side: o.side ?? THREE.FrontSide, envMapIntensity: o.env ?? 1 });
+    if (!o.noarm && !LITE) { m.roughnessMap = copy(`tex/${n}_arm.webp`, false); m.aoMap = m.roughnessMap; if (o.metalMap) { m.metalnessMap = m.roughnessMap; m.metalness = 1; } }
     for (const t of [m.map, m.normalMap, m.roughnessMap]) if (t) { t.repeat.set(1 / r, 1 / r); if (o.rot) t.rotation = o.rot; } m.normalScale.setScalar(o.ns ?? 1); patch(m, { detile: o.detile, paint: o.paint, avg: o.avg, gray: o.gray, cover: o.cover, macro: o.macro ?? 0.6, fs: o.fs, uniforms: o.uniforms }); if (o.noShadow) m.userData.noShadow = true; M[key] = m; return m; };
   pbr('asphalt', 'asphalt_02', 3.4, { detile: true, macro: 0.8, gray: 0.5, avg: 1.15 }); pbr('concrete', 'cracked_concrete', 13, { detile: true, gray: 0.72, avg: 0.98, macro: 0.95, ns: 0.8 });
   pbr('slab', 'concrete_wall_006', 3.6, { gray: 0.5, avg: 0.52, macro: 0.9, ns: 0.7 }); // Old poured concrete: uneven slabs, chipped joints, cracks, repairs and stains, all in metres along the course.

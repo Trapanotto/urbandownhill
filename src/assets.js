@@ -3,7 +3,9 @@ import * as THREE from 'three';
 import PACK from './data/pack.json';
 const Q = new URLSearchParams(location.search), UA = navigator.userAgent;
 export const PHONE = /Android|iPhone|iPad|iPod|Mobile/i.test(UA) || (/Mac/.test(UA) && navigator.maxTouchPoints > 1);
-const light = () => { try { return JSON.parse(localStorage.getItem('cerro.opt'))?.pic === 0; } catch { return false; } };
+/** Integrated or missing graphics cards and small machines get the light version before anything is downloaded, unless the player has chosen a picture level. */
+const weak = () => { if ((navigator.deviceMemory || 8) <= 4 || (navigator.hardwareConcurrency || 8) <= 3) return true; try { const c = document.createElement('canvas'), gl = c.getContext('webgl2'), x = gl.getExtension('WEBGL_debug_renderer_info'), n = String(gl.getParameter(x ? x.UNMASKED_RENDERER_WEBGL : gl.RENDERER)); gl.getExtension('WEBGL_lose_context')?.loseContext(); return /SwiftShader|llvmpipe|Basic Render|Intel.*(HD|UHD)|Iris(?!.*Xe)|Radeon(\(TM\))? (Graphics|Vega \d+ )|Mali|Adreno|PowerVR|GeForce (MX|GT |[6-9]\d0M)/i.test(n); } catch { return false; } };
+const light = () => { let o = null; try { o = JSON.parse(localStorage.getItem('cerro.opt')); } catch { /* private mode */ } return o?.pic === undefined ? weak() : o.pic === 0; };
 /** Small files, cheaper shaders and fewer people: for phones, and for computers set to the Light picture. */
 export const LITE = Q.has('lite') || (!Q.has('full') && (PHONE || light()));
 const TIER = LITE ? 'lite' : 'full', LIST = PACK[TIER], total = Object.values(LIST).reduce((a, b) => a + b, 0);
@@ -21,7 +23,7 @@ export const unzip = async (u) => new Response(new Blob([await file(u)]).stream(
 const decode = (buf, flip) => createImageBitmap(new Blob([buf], { type: 'image/webp' }), { imageOrientation: flip ? 'flipY' : 'from-image', premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
 export const image = async (u, flip = false) => decode(await file(u), flip);
 
-const ANISO = LITE ? 4 : 12, all = new Map(), waits = [];
+const ANISO = LITE ? 2 : 12, all = new Map(), waits = [];
 /** A texture that fills itself when its picture has arrived. Copies made with copy() share the picture. */
 export function tex(u, srgb, o = {}) {
   if (all.has(u)) return all.get(u).t; const t = new THREE.Texture(); t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; if (!o.clamp) t.wrapS = t.wrapT = THREE.RepeatWrapping; t.anisotropy = ANISO; t.flipY = false; const e = { t, l: [t], flip: !o.noflip }; all.set(u, e);
